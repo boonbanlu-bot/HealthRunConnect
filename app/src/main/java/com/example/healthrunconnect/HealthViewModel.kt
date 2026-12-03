@@ -1,0 +1,75 @@
+package com.example.healthrunconnect
+
+import android.app.Application
+import androidx.health.connect.client.HealthConnectClient
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+
+sealed interface Status {
+    data object Idle : Status
+    data object Loading : Status
+    data object Ready : Status
+    data object ProviderMissing : Status
+    data object UpdateRequired : Status
+    data object PermissionNeeded : Status
+    data class Error(val message: String?) : Status
+}
+
+data class UiState(
+    val status: Status = Status.Idle,
+    val data: Dashboard? = null,
+    val missingOptionalPermissions: Boolean = false
+)
+
+class HealthViewModel(app: Application) : AndroidViewModel(app) {
+
+    private val repo = HealthRepository(app)
+    private val _state = MutableStateFlow(UiState())
+    val state: StateFlow<UiState> = _state.asStateFlow()
+    private var job: Job? = null
+
+    fun sdkStatus(): Int = repo.sdkStatus()
+
+    fun refresh() {
+        job?.cancel()
+        job = viewModelScope.launch {
+            when (repo.sdkStatus()) {
+                HealthConnectClient.SDK_AVAILABLE -> Unit
+                HealthConnectClient.SDK_UNAVAILABLE_PROVIDER_UPDATE_REQUIRED -> {
+                    _state.value = UiState(Status.UpdateRequired)
+                    return@launch
+                }
+                else -> {
+                    _state.value = UiState(Status.ProviderMissing)
+                    return@launch
+                }
+            }
+
+            _state.update { it.copy(status = Status.Loading) }
+            try {
+                val granted = repo.grantedPermissions()
+                if (!granted.containsAll(HealthPerms.core)) {
+                    _state.value = UiState(Status.PermissionNeeded)
+                    return@launch
+                }
+                val data = repo.load(granted)
+                _state.value = UiState(
+                    status = Status.Ready,
+                    data = data,
+                    missingOptionalPermissions = !granted.containsAll(HealthPerms.all)
+                )
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _state.update { it.copy(status = Status.Error(e.localizedMessage)) }
+            }
+        }
+    }
+}

@@ -1,0 +1,28 @@
+# HealthRun Connect (starter project)
+
+Android app (Kotlin + Jetpack Compose) that reads running and wellness data from Health Connect.
+
+## Structure
+- `HealthRepository.kt` – Health Connect access (paged reads, aggregate per run, latest HRV/VO2max)
+- `HealthViewModel.kt` – UI state, availability / permission handling
+- `MainActivity.kt` – Compose dashboard
+- `PermissionsRationaleActivity.kt` – privacy rationale screen required by Health Connect
+- `Theme.kt` – Material 3 theme (dynamic color + dark mode)
+
+## Build
+1. Android Studio (Ladybug or newer), SDK Platform 35, JDK 17.
+2. Open this folder as an existing Gradle project (Gradle 8.11.1 is set in `gradle/wrapper/gradle-wrapper.properties`; run `gradle wrapper` once if you want `gradlew` scripts).
+3. Install/enable Health Connect on the device (built in on Android 14+).
+4. Run, tap **เชื่อมต่อ Health Connect**, grant permissions.
+5. APK: Build > Build Bundle(s) / APK(s) > Build APK(s) -> `app/build/outputs/apk/debug/`.
+
+## Behaviour notes
+- Running = `EXERCISE_TYPE_RUNNING` and `RUNNING_TREADMILL` sessions in the last 30 days.
+- Distance / average HR per run use Health Connect aggregation (dedupes overlapping sources).
+- Only exercise + distance permissions are required; HR, HRV, VO2max are optional and show "—" if missing or not written by the source app. Nothing is estimated.
+- HRV and VO2max show the latest reading in the window, with its date.
+
+## Not verified / next steps
+- Not compiled or device-tested in the authoring environment.
+- Charts, Room cache, `READ_HEALTH_DATA_HISTORY` (data older than 30 days), strings.xml localization, app icon, R8 rules.
+- Health Connect data access policy, privacy policy and Play Console declarations are required before public release.
