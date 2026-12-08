@@ -9,6 +9,7 @@ Android app (Kotlin + Jetpack Compose) that reads running and wellness data from
 - `Screens.kt` – Compose UI (today / history / progress tabs)
 - `PermissionsRationaleActivity.kt` – privacy rationale screen required by Health Connect
 - `ChatGptShare.kt` – builds a 30-day summary prompt and shares it to the ChatGPT app (only when the user taps the button)
+- `DropboxExport.kt` – exports the 30-day run history as CSV to the Dropbox app
 - `Theme.kt` – Material 3 theme (fixed dark)
 
 ## Build

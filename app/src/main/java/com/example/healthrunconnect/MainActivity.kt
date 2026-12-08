@@ -47,7 +47,8 @@ class MainActivity : ComponentActivity() {
                         }
                     },
                     onRefresh = vm::refresh,
-                    onAsk = { data, request -> shareToChatGpt(buildChatGptPrompt(data, request)) }
+                    onAsk = { data, request -> shareToChatGpt(buildChatGptPrompt(data, request)) },
+                    onExport = { saveHistoryToDropbox(it) }
                 )
             }
         }

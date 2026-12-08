@@ -90,7 +90,8 @@ fun MainScreen(
     state: UiState,
     onConnect: () -> Unit,
     onRefresh: () -> Unit,
-    onAsk: (Dashboard, String) -> Unit
+    onAsk: (Dashboard, String) -> Unit,
+    onExport: (List<RunItem>) -> Unit
 ) {
     var tab by rememberSaveable { mutableStateOf(Tab.TODAY) }
     val data = state.data
@@ -131,6 +132,13 @@ fun MainScreen(
                         if (data == null || data.runs.isEmpty()) {
                             item { Text("ยังไม่มีข้อมูลการวิ่ง") }
                         } else {
+                            item {
+                                Button(
+                                    onClick = { onExport(data.runs) },
+                                    enabled = !loading,
+                                    modifier = Modifier.fillMaxWidth()
+                                ) { Text("บันทึกลง Dropbox") }
+                            }
                             items(data.runs, key = { it.id }) { RunCard(it) }
                         }
                     }
