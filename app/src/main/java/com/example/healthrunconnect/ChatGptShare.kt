@@ -13,7 +13,11 @@ private val SHARE_DATE_FMT: DateTimeFormatter = DateTimeFormatter.ofPattern("yyy
 fun buildChatGptPrompt(data: Dashboard): String = buildString {
     fun num(v: Double, digits: Int) = String.format(Locale.US, "%.${digits}f", v)
 
-    appendLine("ช่วยวิเคราะห์ข้อมูลการวิ่งของฉัน แล้วแนะนำแผนซ้อมสำหรับ 7 วันข้างหน้า")
+    appendLine("ช่วยอ่านข้อมูลการวิ่งของฉันด้านล่าง แล้วสรุปผลตามหัวข้อนี้")
+    appendLine("1. ภาพรวม: จำนวนครั้ง ระยะทางรวม และความสม่ำเสมอ")
+    appendLine("2. แนวโน้ม pace และอัตราการเต้นหัวใจ")
+    appendLine("3. สภาพร่างกายจาก HRV และ VO2max")
+    appendLine("4. ข้อควรระวัง และแผนซ้อม 7 วันข้างหน้า")
     appendLine("ตอบเป็นภาษาไทย ถ้าข้อมูลไม่พอให้บอกตรง ๆ อย่าเดา")
     appendLine()
     appendLine("สรุป")
