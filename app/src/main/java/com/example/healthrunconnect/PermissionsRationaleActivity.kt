@@ -25,8 +25,9 @@ class PermissionsRationaleActivity : ComponentActivity() {
                         Spacer(Modifier.height(12.dp))
                         Text(
                             "แอปนี้อ่านข้อมูลการวิ่ง ระยะทาง อัตราการเต้นของหัวใจ HRV และ VO₂max " +
-                                "จาก Health Connect เพื่อแสดงผลบนอุปกรณ์ของคุณเท่านั้น " +
-                                "แอปไม่ได้แก้ไขหรือเขียนข้อมูล และไม่ส่งข้อมูลออกนอกอุปกรณ์ " +
+                                "จาก Health Connect เพื่อแสดงผลบนอุปกรณ์ของคุณ " +
+                                "แอปไม่ได้แก้ไขหรือเขียนข้อมูล ข้อมูลจะออกจากแอปเฉพาะเมื่อคุณกดส่งไป ChatGPT " +
+                                "หรือแอปอื่นที่คุณเลือก " +
                                 "คุณสามารถเพิกถอนสิทธิ์ได้ทุกเมื่อในการตั้งค่า Health Connect",
                             style = MaterialTheme.typography.bodyLarge
                         )

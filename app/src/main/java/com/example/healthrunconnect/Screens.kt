@@ -1,0 +1,377 @@
+package com.example.healthrunconnect
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.DateRange
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material3.Button
+import androidx.compose.material3.ElevatedCard
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import java.time.DayOfWeek
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
+import java.time.temporal.TemporalAdjusters
+import java.util.Locale
+import kotlin.math.roundToInt
+
+private enum class Tab(val label: String, val icon: ImageVector) {
+    TODAY("วันนี้", Icons.Filled.Home),
+    HISTORY("ประวัติ", Icons.Filled.DateRange),
+    PROGRESS("สถิติ", Icons.Filled.Star)
+}
+
+private class Workout(val name: String, val hint: String, val from: Color, val to: Color)
+
+private val WORKOUTS = listOf(
+    Workout("Easy Run", "วิ่งเบา", Color(0xFF15803D), Color(0xFF4D7C0F)),
+    Workout("Tempo", "คุมความเร็ว", Color(0xFFA16207), Color(0xFFC2410C)),
+    Workout("Intervals", "สลับเร็วช้า", Color(0xFFC2410C), Color(0xFFBE123C)),
+    Workout("Hills", "ขึ้นเนิน", Color(0xFF3F6212), Color(0xFF0F766E)),
+    Workout("Long Run", "ระยะยาว", Color(0xFF6D28D9), Color(0xFF4338CA)),
+    Workout("Race", "ซ้อมก่อนแข่ง", Color(0xFF9F1239), Color(0xFF7F1D1D))
+)
+
+private class Plan(val name: String, val detail: String)
+
+private val PLANS = listOf(
+    Plan("เริ่มต้นวิ่ง", "8 สัปดาห์ · 5 km"),
+    Plan("กลับมาวิ่ง", "6 สัปดาห์ · 5 km")
+)
+
+private val THAI_DAYS = listOf("จ.", "อ.", "พ.", "พฤ.", "ศ.", "ส.", "อา.")
+private val DATE_TIME_FMT: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm", Locale.US)
+private const val EMPTY = "—"
+
+@Composable
+fun MainScreen(
+    state: UiState,
+    onConnect: () -> Unit,
+    onRefresh: () -> Unit,
+    onAsk: (Dashboard, String) -> Unit
+) {
+    var tab by rememberSaveable { mutableStateOf(Tab.TODAY) }
+    val data = state.data
+    val loading = state.status is Status.Loading
+    val ask: ((String) -> Unit)? =
+        if (data != null && !loading) ({ request: String -> onAsk(data, request) }) else null
+
+    Scaffold(
+        bottomBar = {
+            NavigationBar {
+                Tab.entries.forEach { t ->
+                    NavigationBarItem(
+                        selected = tab == t,
+                        onClick = { tab = t },
+                        icon = { Icon(t.icon, contentDescription = null) },
+                        label = { Text(t.label) }
+                    )
+                }
+            }
+        }
+    ) { padding ->
+        Column(Modifier.fillMaxSize().padding(padding)) {
+            Header(loading, onRefresh)
+            if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
+
+            LazyColumn(
+                modifier = Modifier.weight(1f),
+                contentPadding = PaddingValues(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                if (state.status !is Status.Ready || state.missingOptionalPermissions) {
+                    item { ConnectCard(state, onConnect) }
+                }
+                when (tab) {
+                    Tab.TODAY -> item { TodayTab(data, ask) }
+                    Tab.HISTORY -> {
+                        item { SectionTitle("ประวัติการวิ่ง 30 วันล่าสุด") }
+                        if (data == null || data.runs.isEmpty()) {
+                            item { Text("ยังไม่มีข้อมูลการวิ่ง") }
+                        } else {
+                            items(data.runs, key = { it.id }) { RunCard(it) }
+                        }
+                    }
+                    Tab.PROGRESS -> item { ProgressTab(data) }
+                }
+            }
+
+            if (tab == Tab.TODAY) {
+                Button(
+                    onClick = { ask?.invoke(SUMMARY_REQUEST) },
+                    enabled = ask != null,
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp).height(56.dp)
+                ) {
+                    Icon(Icons.Filled.Share, contentDescription = null)
+                    Text("  ให้ ChatGPT สรุปผล", style = MaterialTheme.typography.titleMedium)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun Header(loading: Boolean, onRefresh: () -> Unit) {
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            "HealthRun",
+            style = MaterialTheme.typography.headlineSmall,
+            fontWeight = FontWeight.Bold,
+            modifier = Modifier.weight(1f)
+        )
+        IconButton(onClick = onRefresh, enabled = !loading) {
+            Icon(Icons.Filled.Refresh, contentDescription = "รีเฟรชข้อมูล")
+        }
+    }
+}
+
+@Composable
+private fun ConnectCard(state: UiState, onConnect: () -> Unit) {
+    ElevatedCard(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp)) {
+            Text(
+                if (state.status is Status.Ready) {
+                    "ยังไม่ได้อนุญาตบางสิทธิ์ (Heart Rate / HRV / VO₂max)"
+                } else state.status.toText()
+            )
+            Spacer(Modifier.height(8.dp))
+            Button(onClick = onConnect) { Text("เชื่อมต่อ Health Connect") }
+        }
+    }
+}
+
+@Composable
+private fun TodayTab(data: Dashboard?, ask: ((String) -> Unit)?) {
+    val today = LocalDate.now()
+    var selectedDay by rememberSaveable { mutableStateOf(today.toEpochDay()) }
+    val monday = today.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
+    val selected = LocalDate.ofEpochDay(selectedDay)
+        .let { if (it.isBefore(monday) || it.isAfter(today)) today else it }
+
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Row(Modifier.fillMaxWidth()) {
+            (0..6).forEach { i ->
+                val day = monday.plusDays(i.toLong())
+                val isSelected = day == selected
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clickable(enabled = !day.isAfter(today)) { selectedDay = day.toEpochDay() },
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Text(THAI_DAYS[i], color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Box(
+                        Modifier
+                            .padding(vertical = 6.dp)
+                            .size(36.dp)
+                            .clip(CircleShape)
+                            .background(if (isSelected) MaterialTheme.colorScheme.onSurface else Color.Transparent),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            "${day.dayOfMonth}",
+                            color = if (isSelected) MaterialTheme.colorScheme.surface
+                            else MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+                    // จุดบอกว่าวันนั้นมีการวิ่ง
+                    val ran = data?.runs?.any { it.date == day } == true
+                    Box(
+                        Modifier
+                            .size(7.dp)
+                            .clip(CircleShape)
+                            .background(if (ran) MaterialTheme.colorScheme.primary else Color.Transparent)
+                    )
+                }
+            }
+        }
+
+        data?.runs?.filter { it.date == selected }?.forEach { RunCard(it) }
+
+        SectionTitle("เลือกการซ้อม")
+        Text(
+            "แตะเพื่อให้ ChatGPT ออกแบบการซ้อมจากข้อมูลของคุณ",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        WORKOUTS.chunked(3).forEach { row ->
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                row.forEach { w ->
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 104.dp)
+                            .alpha(if (ask != null) 1f else 0.5f)
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(Brush.linearGradient(listOf(w.from, w.to)))
+                            .clickable(enabled = ask != null) {
+                                ask?.invoke(
+                                    "ช่วยออกแบบการซ้อมแบบ ${w.name} (${w.hint}) สำหรับครั้งต่อไป " +
+                                        "โดยดูจากข้อมูลการวิ่งของฉัน บอกระยะ pace ช่วงหัวใจ และข้อควรระวัง"
+                                )
+                            }
+                            .padding(12.dp),
+                        verticalArrangement = Arrangement.Bottom
+                    ) {
+                        Text(w.name, color = Color.White, fontWeight = FontWeight.Bold)
+                        Text(w.hint, color = Color.White, style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+            }
+        }
+
+        SectionTitle("แผนซ้อมแนะนำ")
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            PLANS.forEach { plan ->
+                ElevatedCard(Modifier.weight(1f)) {
+                    Column(
+                        Modifier.fillMaxWidth().padding(14.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Text(plan.name, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
+                        Text(plan.detail, style = MaterialTheme.typography.bodySmall)
+                        Spacer(Modifier.height(10.dp))
+                        Button(
+                            onClick = {
+                                ask?.invoke(
+                                    "ช่วยทำแผนซ้อม \"${plan.name}\" (${plan.detail}) แบบรายสัปดาห์ " +
+                                        "ให้เหมาะกับข้อมูลการวิ่งของฉัน"
+                                )
+                            },
+                            enabled = ask != null
+                        ) { Text("ขอแผน") }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ProgressTab(data: Dashboard?) {
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        MetricCard("ระยะทางวิ่งรวม 30 วัน", data?.let { fmt(it.totalKm, 2) } ?: EMPTY, "km")
+        MetricCard("สรุปวันนี้", data?.today?.text() ?: EMPTY)
+        MetricCard("สรุปเดือนนี้", data?.thisMonth?.text() ?: EMPTY)
+        MetricCard("Heart Rate (เฉลี่ยขณะวิ่ง)", data?.avgBpmDuringRuns?.let { fmt(it, 0) } ?: EMPTY, "bpm")
+        MetricCard(
+            "HRV (RMSSD)", data?.latestHrv?.let { fmt(it.value, 1) } ?: EMPTY, "ms",
+            caption = data?.latestHrv?.let { "ล่าสุด ${it.date}" }
+        )
+        MetricCard(
+            "VO₂max", data?.latestVo2?.let { fmt(it.value, 1) } ?: EMPTY, "mL/kg/min",
+            caption = data?.latestVo2?.let { "ล่าสุด ${it.date}" }
+        )
+    }
+}
+
+@Composable
+private fun SectionTitle(text: String) {
+    Text(text, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+}
+
+@Composable
+private fun RunCard(run: RunItem) {
+    CardColumn {
+        Text("${run.startedAt.format(DATE_TIME_FMT)} • ${fmt(run.km, 2)} km", fontWeight = FontWeight.Bold)
+        Text(
+            listOfNotNull(
+                formatDuration(run.durationSec),
+                formatPace(run.durationSec, run.km),
+                run.avgBpm?.let { "$it bpm" }
+            ).joinToString(" • "),
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+    }
+}
+
+@Composable
+private fun MetricCard(title: String, value: String, unit: String = "", caption: String? = null) {
+    CardColumn {
+        Text(title, style = MaterialTheme.typography.titleMedium)
+        Text(
+            if (unit.isEmpty()) value else "$value $unit",
+            style = MaterialTheme.typography.headlineSmall
+        )
+        if (caption != null) Text(caption, style = MaterialTheme.typography.bodySmall)
+    }
+}
+
+@Composable
+private fun CardColumn(content: @Composable ColumnScope.() -> Unit) {
+    ElevatedCard(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp), content = content)
+    }
+}
+
+private fun Status.toText(): String = when (this) {
+    Status.Idle -> "ยังไม่ได้เชื่อมต่อ Health Connect"
+    Status.Loading -> "กำลังอ่านข้อมูล…"
+    Status.Ready -> "เชื่อมต่อสำเร็จ"
+    Status.ProviderMissing -> "ไม่พบ Health Connect หรือยังไม่พร้อมใช้งานบนอุปกรณ์นี้"
+    Status.UpdateRequired -> "ต้องอัปเดต Health Connect ก่อนใช้งาน"
+    Status.PermissionNeeded -> "กรุณาอนุญาตสิทธิ์อ่านข้อมูลการวิ่งและระยะทาง"
+    is Status.Error -> "อ่านข้อมูลไม่สำเร็จ: ${message ?: "โปรดลองอีกครั้ง"}"
+}
+
+private fun PeriodSummary.text() = "$runs ครั้ง • ${fmt(km, 2)} km"
+
+private fun fmt(v: Double, digits: Int): String = String.format(Locale.US, "%.${digits}f", v)
+
+private fun formatDuration(sec: Long): String {
+    val h = sec / 3600
+    val m = (sec % 3600) / 60
+    return if (h > 0) "$h ชม. $m นาที" else "$m นาที"
+}
+
+/** pace แบบ นาที:วินาที ต่อ กม. เช่น 5:42 /km */
+private fun formatPace(durationSec: Long, km: Double): String? {
+    if (km < 0.05 || durationSec <= 0) return null
+    val p = (durationSec / km).roundToInt()
+    return String.format(Locale.US, "%d:%02d /km", p / 60, p % 60)
+}
