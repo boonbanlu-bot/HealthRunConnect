@@ -7,6 +7,7 @@ Android app (Kotlin + Jetpack Compose) that reads running and wellness data from
 - `HealthViewModel.kt` – UI state, availability / permission handling
 - `MainActivity.kt` – Compose dashboard
 - `PermissionsRationaleActivity.kt` – privacy rationale screen required by Health Connect
+- `ChatGptShare.kt` – builds a 30-day summary prompt and shares it to the ChatGPT app (only when the user taps the button)
 - `Theme.kt` – Material 3 theme (dynamic color + dark mode)
 
 ## Build

@@ -66,7 +66,8 @@ class MainActivity : ComponentActivity() {
                             else -> vm.refresh()
                         }
                     },
-                    onRefresh = vm::refresh
+                    onRefresh = vm::refresh,
+                    onShare = { shareToChatGpt(buildChatGptPrompt(it)) }
                 )
             }
         }
@@ -100,7 +101,12 @@ private val DATE_TIME_FMT: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyy
 private const val EMPTY = "—"
 
 @Composable
-private fun DashboardScreen(state: UiState, onConnect: () -> Unit, onRefresh: () -> Unit) {
+private fun DashboardScreen(
+    state: UiState,
+    onConnect: () -> Unit,
+    onRefresh: () -> Unit,
+    onShare: (Dashboard) -> Unit
+) {
     val data = state.data
     val loading = state.status is Status.Loading
 
@@ -119,6 +125,13 @@ private fun DashboardScreen(state: UiState, onConnect: () -> Unit, onRefresh: ()
                 }
                 OutlinedButton(onClick = onRefresh, enabled = !loading, modifier = Modifier.fillMaxWidth()) {
                     Text("รีเฟรชข้อมูล")
+                }
+                OutlinedButton(
+                    onClick = { data?.let(onShare) },
+                    enabled = data != null && !loading,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text("ส่งไป ChatGPT")
                 }
                 if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
                 Text(state.status.toText(), style = MaterialTheme.typography.bodySmall)
