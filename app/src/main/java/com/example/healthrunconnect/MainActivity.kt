@@ -45,6 +45,9 @@ class MainActivity : ComponentActivity() {
             val state by vm.state.collectAsStateWithLifecycle()
             val detail by vm.detail.collectAsStateWithLifecycle()
             val rangeDays by vm.rangeDays.collectAsStateWithLifecycle()
+            val account by vm.account.collectAsStateWithLifecycle()
+            val authMessage by vm.authMessage.collectAsStateWithLifecycle()
+            val signingIn by vm.signingIn.collectAsStateWithLifecycle()
 
             val permissionLauncher = rememberLauncherForActivityResult(
                 PermissionController.createRequestPermissionResultContract()
@@ -55,6 +58,11 @@ class MainActivity : ComponentActivity() {
                     state = state,
                     detail = detail,
                     rangeDays = rangeDays,
+                    account = account,
+                    authMessage = authMessage,
+                    signingIn = signingIn,
+                    onSignIn = { vm.signIn(this@MainActivity) },
+                    onSignOut = vm::signOut,
                     onRangeChange = vm::setRange,
                     onOpenActivity = vm::openActivity,
                     onCloseActivity = vm::closeActivity,

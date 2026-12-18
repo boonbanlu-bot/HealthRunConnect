@@ -13,6 +13,7 @@ Android app (Kotlin + Jetpack Compose) that reads running and wellness data from
 - `PermissionsRationaleActivity.kt` – privacy rationale screen required by Health Connect
 - `ChatGptShare.kt` – builds a 30-day summary prompt and shares it to the ChatGPT app (only when the user taps the button)
 - `DropboxExport.kt` – exports the 30-day run history as CSV to the Dropbox app
+- `GoogleAuth.kt` – Login ด้วย Google (Credential Manager + Sign in with Google)
 - `Theme.kt` – Material 3 theme (fixed dark)
 
 ## Build
@@ -36,3 +37,15 @@ Android app (Kotlin + Jetpack Compose) that reads running and wellness data from
 - Tapping a run opens its detail: duration, energy (active/total), distance, steps, average pace, max/avg HR and time per HR zone (% of the highest HR seen in the last 30 days, not an age-based estimate). Missing data shows "—".
 - Activity detail also plots heart rate across the whole run (zone bands behind the line) and can be shared as CSV (summary table + per-sample HR). The VO2max tab summarises every reading in the last 30 days as a chart plus stats, with CSV export.
 - Data range chips (30 days / 90 days / 1 year / all) apply to every tab; the choice is remembered. Going beyond 30 days needs the `READ_HEALTH_DATA_HISTORY` permission, which is requested together with the others. Per record type at most 20 pages x 1000 records are read (newest first); a truncated count is shown as "≥".
+
+## Login ด้วย Google
+ปุ่ม "เข้าสู่ระบบด้วย Google" อยู่ที่การ์ดบัญชีบนสุดของหน้าหลัก (ไม่บังคับ ใช้งานแอปได้แม้ไม่ล็อกอิน) ชื่อและอีเมลเก็บในเครื่องเท่านั้น ยังไม่มีเซิร์ฟเวอร์ของแอปมายืนยัน ID token
+
+ตั้งค่าครั้งเดียวใน [Google Cloud Console](https://console.cloud.google.com/apis/credentials):
+1. สร้าง/เลือกโปรเจกต์ แล้วตั้งค่า **OAuth consent screen** (เพิ่มอีเมลตัวเองเป็น Test user ถ้ายังเป็นโหมด Testing)
+2. สร้าง **OAuth client ID ชนิด Android**: package `com.example.healthrunconnect` + SHA-1 ของคีย์ที่ใช้เซ็น APK (debug: `keytool -list -v -keystore ~/.android/debug.keystore -alias androiddebugkey -storepass android -keypass android`)
+   - APK ที่ GitHub Actions build จะเซ็นด้วย debug keystore ของ runner ซึ่งเปลี่ยนไปทุกครั้ง ถ้าจะใช้ APK จาก Actions ให้เซ็นด้วย keystore คงที่ของคุณเองและใช้ SHA-1 ของมัน
+3. สร้าง **OAuth client ID ชนิด Web application** แล้วคัดลอก Client ID (ลงท้าย `.apps.googleusercontent.com`)
+4. ใส่ค่านั้นเป็น `GOOGLE_WEB_CLIENT_ID`: ในเครื่องใส่ใน `gradle.properties` (ห้าม commit) หรือ env var; บน GitHub ใส่เป็น repository secret ชื่อ `GOOGLE_WEB_CLIENT_ID`
+
+ถ้ายังไม่ตั้งค่า ปุ่มจะแจ้งว่ายังไม่ได้ตั้งค่า Client ID

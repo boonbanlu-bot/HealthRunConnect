@@ -31,6 +31,37 @@ data class UiState(
 class HealthViewModel(app: Application) : AndroidViewModel(app) {
 
     private val repo = HealthRepository(app)
+    private val auth = GoogleAuth(app)
+
+    private val _account = MutableStateFlow(auth.savedAccount())
+    /** บัญชี Google ที่ล็อกอินอยู่ (null = ยังไม่ล็อกอิน) */
+    val account: StateFlow<GoogleAccount?> = _account.asStateFlow()
+    private val _authMessage = MutableStateFlow<String?>(null)
+    val authMessage: StateFlow<String?> = _authMessage.asStateFlow()
+    private val _signingIn = MutableStateFlow(false)
+    val signingIn: StateFlow<Boolean> = _signingIn.asStateFlow()
+
+    fun signIn(activityContext: android.content.Context) {
+        if (_signingIn.value) return
+        _signingIn.value = true
+        _authMessage.value = null
+        viewModelScope.launch {
+            when (val r = auth.signIn(activityContext)) {
+                is SignInResult.Success -> _account.value = r.account
+                SignInResult.Cancelled -> Unit
+                is SignInResult.Failure -> _authMessage.value = r.message
+            }
+            _signingIn.value = false
+        }
+    }
+
+    fun signOut() {
+        viewModelScope.launch {
+            auth.signOut()
+            _account.value = null
+            _authMessage.value = null
+        }
+    }
     private val prefs = app.getSharedPreferences("settings", android.content.Context.MODE_PRIVATE)
     private val _rangeDays = MutableStateFlow(prefs.getInt(KEY_RANGE, HealthRepository.WINDOW_DAYS))
     /** ช่วงข้อมูลที่แสดง (วัน), 0 = ทั้งหมด */

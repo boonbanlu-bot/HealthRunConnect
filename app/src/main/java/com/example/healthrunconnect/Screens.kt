@@ -42,6 +42,7 @@ import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -90,6 +91,11 @@ fun MainScreen(
     state: UiState,
     detail: DetailState?,
     rangeDays: Int,
+    account: GoogleAccount?,
+    authMessage: String?,
+    signingIn: Boolean,
+    onSignIn: () -> Unit,
+    onSignOut: () -> Unit,
     onRangeChange: (Int) -> Unit,
     onOpenActivity: (RunItem) -> Unit,
     onCloseActivity: () -> Unit,
@@ -146,6 +152,7 @@ fun MainScreen(
                 contentPadding = PaddingValues(16.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
+                item { AccountCard(account, authMessage, signingIn, onSignIn, onSignOut) }
                 if (state.status !is Status.Ready || state.missingOptionalPermissions) {
                     item { ConnectCard(state, onConnect) }
                 }
@@ -190,6 +197,59 @@ private fun Header(loading: Boolean, onRefresh: () -> Unit) {
         )
         IconButton(onClick = onRefresh, enabled = !loading) {
             Icon(Icons.Filled.Refresh, contentDescription = "รีเฟรชข้อมูล")
+        }
+    }
+}
+
+@Composable
+private fun AccountCard(
+    account: GoogleAccount?,
+    message: String?,
+    signingIn: Boolean,
+    onSignIn: () -> Unit,
+    onSignOut: () -> Unit
+) {
+    ElevatedCard(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp)) {
+            if (account == null) {
+                Text("บัญชี", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    "เข้าสู่ระบบด้วยบัญชี Google (ไม่บังคับ)",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                if (message != null) {
+                    Spacer(Modifier.height(4.dp))
+                    Text(message, color = MaterialTheme.colorScheme.error)
+                }
+                Spacer(Modifier.height(8.dp))
+                Button(onClick = onSignIn, enabled = !signingIn, modifier = Modifier.fillMaxWidth()) {
+                    Text(if (signingIn) "กำลังเข้าสู่ระบบ…" else "เข้าสู่ระบบด้วย Google")
+                }
+            } else {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(
+                        Modifier.size(40.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            account.name.firstOrNull()?.uppercase() ?: "G",
+                            color = MaterialTheme.colorScheme.onPrimary,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                    Spacer(Modifier.size(12.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(account.name, fontWeight = FontWeight.Bold)
+                        Text(
+                            account.email,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    TextButton(onClick = onSignOut) { Text("ออกจากระบบ") }
+                }
+            }
         }
     }
 }
