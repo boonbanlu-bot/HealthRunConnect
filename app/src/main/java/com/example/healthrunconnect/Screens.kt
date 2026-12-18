@@ -20,6 +20,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Refresh
@@ -60,7 +61,8 @@ import kotlin.math.roundToInt
 private enum class Tab(val label: String, val icon: ImageVector) {
     TODAY("วันนี้", Icons.Filled.Home),
     HISTORY("ประวัติ", Icons.Filled.DateRange),
-    PROGRESS("สถิติ", Icons.Filled.Star)
+    PROGRESS("สถิติ", Icons.Filled.Star),
+    ALL("ทั้งหมด", Icons.AutoMirrored.Filled.List)
 }
 
 private class Workout(val name: String, val hint: String, val from: Color, val to: Color)
@@ -143,6 +145,7 @@ fun MainScreen(
                         }
                     }
                     Tab.PROGRESS -> item { ProgressTab(data) }
+                    Tab.ALL -> item { AllDataTab(data?.allData) }
                 }
             }
 
@@ -184,7 +187,7 @@ private fun ConnectCard(state: UiState, onConnect: () -> Unit) {
         Column(Modifier.padding(16.dp)) {
             Text(
                 if (state.status is Status.Ready) {
-                    "ยังไม่ได้อนุญาตบางสิทธิ์ (Heart Rate / HRV / VO₂max)"
+                    "ยังไม่ได้อนุญาตบางสิทธิ์ (ข้อมูลสุขภาพบางประเภทจะยังไม่แสดง)"
                 } else state.status.toText()
             )
             Spacer(Modifier.height(8.dp))
@@ -315,6 +318,92 @@ private fun ProgressTab(data: Dashboard?) {
             "VO₂max", data?.latestVo2?.let { fmt(it.value, 1) } ?: EMPTY, "mL/kg/min",
             caption = data?.latestVo2?.let { "ล่าสุด ${it.date}" }
         )
+    }
+}
+
+@Composable
+private fun AllDataTab(all: AllData?) {
+    if (all == null) {
+        Text("ยังไม่มีข้อมูล กรุณาเชื่อมต่อ Health Connect")
+        return
+    }
+    val withData = all.groups.count { it.count > 0 }
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        SectionTitle("ข้อมูลทั้งหมด ${all.windowDays} วันล่าสุด")
+        Text(
+            "มีข้อมูล $withData จาก ${all.groups.size} ประเภทที่อนุญาตแล้ว • แตะการ์ดเพื่อดูรายการ",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        all.groups.forEach { MetricGroupCard(it) }
+        if (all.notGranted.isNotEmpty()) {
+            CardColumn {
+                Text("ยังไม่ได้อนุญาต", style = MaterialTheme.typography.titleMedium)
+                Text(
+                    all.notGranted.joinToString(", "),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun MetricGroupCard(group: MetricGroup) {
+    var expanded by rememberSaveable(group.label) { mutableStateOf(false) }
+    val canExpand = group.entries.isNotEmpty()
+    ElevatedCard(
+        Modifier.fillMaxWidth().clickable(enabled = canExpand) { expanded = !expanded }
+    ) {
+        Column(Modifier.padding(16.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    group.label,
+                    style = MaterialTheme.typography.titleMedium,
+                    modifier = Modifier.weight(1f)
+                )
+                Text(
+                    (if (group.truncated) "≥ " else "") + "${group.count} รายการ",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            when {
+                group.error != null -> Text(
+                    "อ่านไม่สำเร็จ: ${group.error}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error
+                )
+                group.entries.isEmpty() -> Text(
+                    "ไม่มีข้อมูลในช่วงนี้",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                else -> {
+                    val latest = group.entries.first()
+                    Text(latest.text, style = MaterialTheme.typography.titleLarge)
+                    Text(
+                        "ล่าสุด ${latest.time.format(DATE_TIME_FMT)}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+            if (expanded) {
+                Spacer(Modifier.height(8.dp))
+                group.entries.forEach { e ->
+                    Text("${e.time.format(DATE_TIME_FMT)} • ${e.text}", style = MaterialTheme.typography.bodyMedium)
+                }
+                if (group.count > group.entries.size) {
+                    Text(
+                        "แสดง ${group.entries.size} รายการล่าสุดจากทั้งหมด ${group.count}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        }
     }
 }
 

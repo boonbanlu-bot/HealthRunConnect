@@ -13,6 +13,7 @@ import androidx.health.connect.client.records.Vo2MaxRecord
 import androidx.health.connect.client.request.AggregateRequest
 import androidx.health.connect.client.request.ReadRecordsRequest
 import androidx.health.connect.client.time.TimeRangeFilter
+import kotlinx.coroutines.CancellationException
 import java.time.Duration
 import java.time.Instant
 import java.time.LocalDate
@@ -30,8 +31,11 @@ object HealthPerms {
     /** จำเป็นต้องมีเพื่อแสดงประวัติการวิ่ง */
     val core = setOf(exercise, distance)
 
-    /** ขอทั้งหมด แต่ HR / HRV / VO2max เป็น optional */
-    val all = core + setOf(heartRate, hrv, vo2)
+    /** สิทธิ์อ่านข้อมูลทุกประเภทที่แท็บ "ข้อมูลทั้งหมด" ใช้ */
+    val extra: Set<String> = ALL_METRICS.map { HealthPermission.getReadPermission(it.type) }.toSet()
+
+    /** ขอทั้งหมด แต่ทุกอย่างนอกจาก exercise + distance เป็น optional */
+    val all = core + setOf(heartRate, hrv, vo2) + extra
 }
 
 data class RunItem(
@@ -47,6 +51,23 @@ data class RunItem(
 data class PeriodSummary(val runs: Int, val km: Double)
 data class Reading(val value: Double, val date: LocalDate)
 
+data class HealthEntry(val time: ZonedDateTime, val text: String)
+
+/** ข้อมูลหนึ่งประเภท: [count] คือจำนวน record ที่อ่านได้, [entries] เก็บเฉพาะล่าสุด [HealthRepository.MAX_ENTRIES] รายการ */
+data class MetricGroup(
+    val label: String,
+    val count: Int,
+    val truncated: Boolean,
+    val entries: List<HealthEntry>,
+    val error: String? = null
+)
+
+data class AllData(
+    val groups: List<MetricGroup>,      // ประเภทที่ได้รับสิทธิ์ เรียงตามลำดับใน ALL_METRICS
+    val notGranted: List<String>,       // ชื่อประเภทที่ยังไม่ได้อนุญาต
+    val windowDays: Int
+)
+
 data class Dashboard(
     val runs: List<RunItem>,          // เฉพาะ 30 วันล่าสุด เรียงใหม่ -> เก่า
     val totalKm: Double,
@@ -54,7 +75,8 @@ data class Dashboard(
     val latestHrv: Reading?,
     val latestVo2: Reading?,
     val today: PeriodSummary,
-    val thisMonth: PeriodSummary
+    val thisMonth: PeriodSummary,
+    val allData: AllData
 )
 
 class HealthRepository(private val context: Context) {
@@ -141,6 +163,8 @@ class HealthRepository(private val context: Context) {
             }
         } else null
 
+        val allData = loadAllData(granted, last30Start, zone)
+
         return Dashboard(
             runs = recent,
             totalKm = recent.sumOf { it.km },
@@ -148,12 +172,43 @@ class HealthRepository(private val context: Context) {
             latestHrv = latestHrv,
             latestVo2 = latestVo2,
             today = allRuns.filter { it.date == today }.summary(),
-            thisMonth = allRuns.filter { !it.date.isBefore(monthStart) }.summary()
+            thisMonth = allRuns.filter { !it.date.isBefore(monthStart) }.summary(),
+            allData = allData
         )
     }
 
-    /** อ่านทุกหน้า (pagination) แทนการอ่านแค่หน้าแรก */
-    private suspend fun <T : Record> readAll(type: KClass<T>, range: TimeRangeFilter): List<T> {
+    /** อ่านข้อมูลทุกประเภทที่ได้รับสิทธิ์ ย้อนหลัง [WINDOW_DAYS] วัน แยก error ต่อประเภท ไม่ให้ประเภทเดียวล้มทั้งหมด */
+    private suspend fun loadAllData(granted: Set<String>, from: LocalDate, zone: ZoneId): AllData {
+        val range = TimeRangeFilter.between(from.atStartOfDay(zone).toInstant(), Instant.now())
+        val groups = mutableListOf<MetricGroup>()
+        val notGranted = mutableListOf<String>()
+        for (spec in ALL_METRICS) {
+            if (HealthPermission.getReadPermission(spec.type) !in granted) {
+                notGranted += spec.label
+                continue
+            }
+            groups += try {
+                @Suppress("UNCHECKED_CAST")
+                val paged = readPaged(spec.type as KClass<Record>, range)
+                val entries = paged.records
+                    .map { r -> spec.describe(r) }
+                    .sortedByDescending { it.first }
+                    .take(MAX_ENTRIES)
+                    .map { (t, text) -> HealthEntry(t.atZone(zone), text) }
+                MetricGroup(spec.label, paged.records.size, paged.truncated, entries)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                MetricGroup(spec.label, 0, false, emptyList(), e.localizedMessage ?: "อ่านไม่สำเร็จ")
+            }
+        }
+        return AllData(groups, notGranted, WINDOW_DAYS)
+    }
+
+    private class Paged<T>(val records: List<T>, val truncated: Boolean)
+
+    /** อ่านทุกหน้า (pagination) แทนการอ่านแค่หน้าแรก; truncated = true ถ้าถึงเพดาน MAX_PAGES แล้วยังมีข้อมูลเหลือ */
+    private suspend fun <T : Record> readPaged(type: KClass<T>, range: TimeRangeFilter): Paged<T> {
         val out = mutableListOf<T>()
         var token: String? = null
         var pages = 0
@@ -170,8 +225,11 @@ class HealthRepository(private val context: Context) {
             token = response.pageToken
             pages++
         } while (!token.isNullOrEmpty() && pages < MAX_PAGES)
-        return out
+        return Paged(out, truncated = !token.isNullOrEmpty())
     }
+
+    private suspend fun <T : Record> readAll(type: KClass<T>, range: TimeRangeFilter): List<T> =
+        readPaged(type, range).records
 
     private fun List<RunItem>.summary() = PeriodSummary(size, sumOf { it.km })
 
@@ -179,6 +237,7 @@ class HealthRepository(private val context: Context) {
         const val HEALTH_CONNECT_PACKAGE = "com.google.android.apps.healthdata"
         const val WINDOW_DAYS = 30
         private const val MAX_PAGES = 20
+        const val MAX_ENTRIES = 100
         private val RUNNING_TYPES = setOf(
             ExerciseSessionRecord.EXERCISE_TYPE_RUNNING,
             ExerciseSessionRecord.EXERCISE_TYPE_RUNNING_TREADMILL

@@ -6,7 +6,8 @@ Android app (Kotlin + Jetpack Compose) that reads running and wellness data from
 - `HealthRepository.kt` – Health Connect access (paged reads, aggregate per run, latest HRV/VO2max)
 - `HealthViewModel.kt` – UI state, availability / permission handling
 - `MainActivity.kt` – activity, permissions, sharing
-- `Screens.kt` – Compose UI (today / history / progress tabs)
+- `HealthMetrics.kt` – list of every record type shown in the "ทั้งหมด" tab (label, unit, per-record summary)
+- `Screens.kt` – Compose UI (today / history / progress / all-data tabs)
 - `PermissionsRationaleActivity.kt` – privacy rationale screen required by Health Connect
 - `ChatGptShare.kt` – builds a 30-day summary prompt and shares it to the ChatGPT app (only when the user taps the button)
 - `DropboxExport.kt` – exports the 30-day run history as CSV to the Dropbox app
@@ -22,7 +23,8 @@ Android app (Kotlin + Jetpack Compose) that reads running and wellness data from
 ## Behaviour notes
 - Running = `EXERCISE_TYPE_RUNNING` and `RUNNING_TREADMILL` sessions in the last 30 days.
 - Distance / average HR per run use Health Connect aggregation (dedupes overlapping sources).
-- Only exercise + distance permissions are required; HR, HRV, VO2max are optional and show "—" if missing or not written by the source app. Nothing is estimated.
+- Only exercise + distance permissions are required; every other permission is optional and shows "—" / "ไม่มีข้อมูล" if missing or not written by the source app. Nothing is estimated.
+- The "ทั้งหมด" tab reads ~30 record types (steps, calories, sleep, weight, blood pressure, SpO2, nutrition, ...) for the last 30 days, one card per type with the latest value and up to 100 recent entries. A failure in one type does not affect the others. Menstruation / sexual-activity records are intentionally not read.
 - HRV and VO2max show the latest reading in the window, with its date.
 
 ## Not verified / next steps
