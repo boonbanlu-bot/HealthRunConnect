@@ -67,7 +67,8 @@ class MainActivity : ComponentActivity() {
                     },
                     onRefresh = { vm.refresh() },
                     onAsk = { data, request -> shareToChatGpt(buildChatGptPrompt(data, request)) },
-                    onExport = { saveHistoryToDropbox(it) }
+                    onExport = { saveHistoryToDropbox(it) },
+                    onShareCsv = { name, csv -> shareCsv(name, csv, "ส่งต่อไฟล์ CSV") }
                 )
             }
         }

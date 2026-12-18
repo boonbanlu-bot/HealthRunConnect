@@ -7,6 +7,9 @@ import kotlin.math.roundToInt
 /** เวลาที่อยู่ในแต่ละโซนหัวใจ */
 data class ZoneTime(val name: String, val range: String, val seconds: Long)
 
+/** ตัวอย่างอัตราการเต้นหัวใจหนึ่งจุด */
+data class HrPoint(val time: Instant, val bpm: Long)
+
 /** รายละเอียดของกิจกรรมหนึ่งครั้ง; ค่าที่เป็น null คือไม่มีข้อมูลหรือยังไม่ได้อนุญาตสิทธิ์ (ไม่ประมาณค่า) */
 data class ActivityDetail(
     val run: RunItem,
@@ -21,7 +24,9 @@ data class ActivityDetail(
     /** อัตราการเต้นหัวใจสูงสุดที่ใช้เป็นฐานคำนวณโซน */
     val zoneMaxBpm: Int?,
     /** VO₂max ล่าสุด ณ วันของกิจกรรม (หรือก่อนหน้านั้นไม่เกิน 30 วัน) พร้อมวันที่วัด */
-    val vo2: Reading?
+    val vo2: Reading?,
+    /** ตัวอย่าง HR ตลอดกิจกรรม เรียงตามเวลา (ว่างถ้าไม่มีข้อมูล) */
+    val hr: List<HrPoint>
 )
 
 sealed interface DetailState {

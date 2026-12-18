@@ -26,6 +26,7 @@ import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.DateRange
+import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Share
@@ -64,19 +65,9 @@ private enum class Tab(val label: String, val icon: ImageVector) {
     TODAY("วันนี้", Icons.Filled.Home),
     HISTORY("ประวัติ", Icons.Filled.DateRange),
     PROGRESS("สถิติ", Icons.Filled.Star),
-    ALL("ทั้งหมด", Icons.AutoMirrored.Filled.List)
+    ALL("ทั้งหมด", Icons.AutoMirrored.Filled.List),
+    VO2("VO₂max", Icons.Filled.Favorite)
 }
-
-private class Workout(val name: String, val hint: String, val from: Color, val to: Color)
-
-private val WORKOUTS = listOf(
-    Workout("Easy Run", "วิ่งเบา", Color(0xFF15803D), Color(0xFF4D7C0F)),
-    Workout("Tempo", "คุมความเร็ว", Color(0xFFA16207), Color(0xFFC2410C)),
-    Workout("Intervals", "สลับเร็วช้า", Color(0xFFC2410C), Color(0xFFBE123C)),
-    Workout("Hills", "ขึ้นเนิน", Color(0xFF3F6212), Color(0xFF0F766E)),
-    Workout("Long Run", "ระยะยาว", Color(0xFF6D28D9), Color(0xFF4338CA)),
-    Workout("Race", "ซ้อมก่อนแข่ง", Color(0xFF9F1239), Color(0xFF7F1D1D))
-)
 
 private class Plan(val name: String, val detail: String)
 
@@ -102,12 +93,13 @@ fun MainScreen(
     onConnect: () -> Unit,
     onRefresh: () -> Unit,
     onAsk: (Dashboard, String) -> Unit,
-    onExport: (List<RunItem>) -> Unit
+    onExport: (List<RunItem>) -> Unit,
+    onShareCsv: (fileName: String, csv: String) -> Unit
 ) {
     var tab by rememberSaveable { mutableStateOf(Tab.TODAY) }
     if (detail != null) {
         BackHandler(onBack = onCloseActivity)
-        ActivityDetailScreen(detail, onCloseActivity)
+        ActivityDetailScreen(detail, onCloseActivity, onShareCsv)
         return
     }
     val data = state.data
@@ -160,19 +152,10 @@ fun MainScreen(
                     }
                     Tab.PROGRESS -> item { ProgressTab(data) }
                     Tab.ALL -> item { AllDataTab(data?.allData) }
+                    Tab.VO2 -> item { Vo2Tab(data?.vo2History, onShareCsv) }
                 }
             }
 
-            if (tab == Tab.TODAY) {
-                Button(
-                    onClick = { ask?.invoke(SUMMARY_REQUEST) },
-                    enabled = ask != null,
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp).height(56.dp)
-                ) {
-                    Icon(Icons.Filled.Share, contentDescription = null)
-                    Text("  ให้ ChatGPT สรุปผล", style = MaterialTheme.typography.titleMedium)
-                }
-            }
         }
     }
 }
@@ -321,38 +304,6 @@ private fun TodayTab(data: Dashboard?, ask: ((String) -> Unit)?, onOpen: (RunIte
             )
         } else {
             dayRuns.forEach { run -> RunCard(run) { onOpen(run) } }
-        }
-
-        SectionTitle("เลือกการซ้อม")
-        Text(
-            "แตะเพื่อให้ ChatGPT ออกแบบการซ้อมจากข้อมูลของคุณ",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-        WORKOUTS.chunked(3).forEach { row ->
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                row.forEach { w ->
-                    Column(
-                        modifier = Modifier
-                            .weight(1f)
-                            .heightIn(min = 104.dp)
-                            .alpha(if (ask != null) 1f else 0.5f)
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(Brush.linearGradient(listOf(w.from, w.to)))
-                            .clickable(enabled = ask != null) {
-                                ask?.invoke(
-                                    "ช่วยออกแบบการซ้อมแบบ ${w.name} (${w.hint}) สำหรับครั้งต่อไป " +
-                                        "โดยดูจากข้อมูลการวิ่งของฉัน บอกระยะ pace ช่วงหัวใจ และข้อควรระวัง"
-                                )
-                            }
-                            .padding(12.dp),
-                        verticalArrangement = Arrangement.Bottom
-                    ) {
-                        Text(w.name, color = Color.White, fontWeight = FontWeight.Bold)
-                        Text(w.hint, color = Color.White, style = MaterialTheme.typography.bodySmall)
-                    }
-                }
-            }
         }
 
         SectionTitle("แผนซ้อมแนะนำ")
@@ -555,7 +506,11 @@ private fun formatPace(durationSec: Long, km: Double): String? {
 }
 
 @Composable
-private fun ActivityDetailScreen(state: DetailState, onBack: () -> Unit) {
+private fun ActivityDetailScreen(
+    state: DetailState,
+    onBack: () -> Unit,
+    onShareCsv: (fileName: String, csv: String) -> Unit
+) {
     val run = state.run
     Scaffold { padding ->
         Column(Modifier.fillMaxSize().padding(padding)) {
@@ -581,16 +536,26 @@ private fun ActivityDetailScreen(state: DetailState, onBack: () -> Unit) {
                 is DetailState.Ready -> LazyColumn(
                     contentPadding = PaddingValues(16.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
-                ) { item { ActivityDetailBody(state.detail) } }
+                ) { item { ActivityDetailBody(state.detail, onShareCsv) } }
             }
         }
     }
 }
 
 @Composable
-private fun ActivityDetailBody(d: ActivityDetail) {
+private fun ActivityDetailBody(d: ActivityDetail, onShareCsv: (fileName: String, csv: String) -> Unit) {
     val km = d.km ?: d.run.km.takeIf { it > 0 }
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Button(
+            onClick = {
+                val stamp = d.run.startedAt.format(DateTimeFormatter.ofPattern("yyyy-MM-dd-HHmm", Locale.US))
+                onShareCsv("healthrun-activity-$stamp.csv", buildActivityCsv(d))
+            },
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Icon(Icons.Filled.Share, contentDescription = null)
+            Text("  ส่งต่อเป็นไฟล์ CSV")
+        }
         MetricCard("ระยะเวลา (Duration)", formatDurationHms(d.durationSec))
         MetricCard("พลังงานที่เผาผลาญ (Energy burned)", energyText(d), caption = energyCaption(d))
         MetricCard("ระยะทาง (Distance)", km?.let { fmt(it, 2) } ?: EMPTY, "km")
@@ -605,6 +570,36 @@ private fun ActivityDetailBody(d: ActivityDetail) {
             "VO₂max", d.vo2?.let { fmt(it.value, 1) } ?: EMPTY, "mL/kg/min",
             caption = d.vo2?.let { "วัดเมื่อ ${it.date}" }
         )
+
+        SectionTitle("Heart rate ตลอดการวิ่ง")
+        val hr = d.hr.downsample(600)
+        if (hr.size < 2) {
+            Text("ไม่มีข้อมูลหัวใจเพียงพอสำหรับวาดกราฟ", color = MaterialTheme.colorScheme.onSurfaceVariant)
+        } else {
+            val t0 = d.run.startedAt.toInstant()
+            val zm = d.zoneMaxBpm?.toDouble()
+            val zoneColors = listOf(
+                Color(0xFF9CA3AF), Color(0xFF60A5FA), Color(0xFF34D399), Color(0xFFFBBF24), Color(0xFFF87171)
+            )
+            val cuts = listOf(0.0, 0.6, 0.7, 0.8, 0.9, 10.0)
+            CardColumn {
+                LineChart(
+                    xs = hr.map { java.time.Duration.between(t0, it.time).seconds.toDouble() },
+                    ys = hr.map { it.bpm.toDouble() },
+                    startLabel = "0:00",
+                    endLabel = formatDurationHms(d.durationSec),
+                    yDigits = 0,
+                    bands = if (zm == null) emptyList() else zoneColors.indices.map {
+                        ChartBand(cuts[it] * zm, cuts[it + 1] * zm, zoneColors[it].copy(alpha = 0.18f))
+                    }
+                )
+                Text(
+                    "bpm ตามเวลา (${d.hr.size} ตัวอย่าง) • พื้นหลังสีคือโซน Z1–Z5",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
 
         SectionTitle("Heart rate zone")
         val zones = d.zones
@@ -657,3 +652,72 @@ private fun energyCaption(d: ActivityDetail): String? = when {
 
 private fun formatDurationHms(sec: Long): String =
     String.format(Locale.US, "%d:%02d:%02d", sec / 3600, sec % 3600 / 60, sec % 60)
+
+@Composable
+private fun Vo2Tab(points: List<Vo2Point>?, onShareCsv: (fileName: String, csv: String) -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        SectionTitle("สรุป VO₂max")
+        if (points.isNullOrEmpty()) {
+            Text(
+                "ยังไม่มีข้อมูล VO₂max ใน 30 วันล่าสุด (หรือยังไม่ได้อนุญาตสิทธิ์)",
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            return
+        }
+        val values = points.map { it.value }
+        val latest = points.last()
+        val first = points.first()
+        Button(
+            onClick = {
+                val stamp = LocalDate.now().format(DateTimeFormatter.ofPattern("yyyy-MM-dd", Locale.US))
+                onShareCsv("healthrun-vo2max-$stamp.csv", buildVo2Csv(points))
+            },
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Icon(Icons.Filled.Share, contentDescription = null)
+            Text("  ส่งออกเป็นไฟล์ CSV")
+        }
+        MetricCard(
+            "ล่าสุด", fmt(latest.value, 1), "mL/kg/min",
+            caption = "วัดเมื่อ ${latest.time.format(DATE_TIME_FMT)}"
+        )
+        MetricCard("เฉลี่ย", fmt(values.average(), 1), "mL/kg/min", caption = "จาก ${points.size} ค่า")
+        MetricCard(
+            "ต่ำสุด – สูงสุด",
+            "${fmt(values.min(), 1)} – ${fmt(values.max(), 1)}",
+            "mL/kg/min"
+        )
+        if (points.size >= 2) {
+            val diff = latest.value - first.value
+            MetricCard(
+                "เปลี่ยนแปลง (ค่าแรก → ล่าสุด)",
+                (if (diff >= 0) "+" else "") + fmt(diff, 1),
+                "mL/kg/min",
+                caption = "${first.time.toLocalDate()} → ${latest.time.toLocalDate()}"
+            )
+        }
+        SectionTitle("กราฟ VO₂max")
+        if (points.size < 2) {
+            Text(
+                "มีเพียง 1 ค่า ยังวาดแนวโน้มไม่ได้",
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        } else {
+            val t0 = first.time.toInstant()
+            CardColumn {
+                LineChart(
+                    xs = points.map { java.time.Duration.between(t0, it.time.toInstant()).seconds.toDouble() },
+                    ys = values,
+                    startLabel = first.time.toLocalDate().toString(),
+                    endLabel = latest.time.toLocalDate().toString(),
+                    yDigits = 1,
+                    showPoints = true
+                )
+            }
+        }
+        SectionTitle("ทุกค่าที่วัดได้")
+        points.asReversed().forEach {
+            Text("${it.time.format(DATE_TIME_FMT)} • ${fmt(it.value, 1)} mL/kg/min")
+        }
+    }
+}

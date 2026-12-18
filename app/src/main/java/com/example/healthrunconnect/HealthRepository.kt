@@ -71,6 +71,8 @@ data class AllData(
     val windowDays: Int
 )
 
+data class Vo2Point(val time: ZonedDateTime, val value: Double)
+
 data class Dashboard(
     val runs: List<RunItem>,          // เฉพาะ 30 วันล่าสุด เรียงใหม่ -> เก่า
     val totalKm: Double,
@@ -79,7 +81,8 @@ data class Dashboard(
     val latestVo2: Reading?,
     val today: PeriodSummary,
     val thisMonth: PeriodSummary,
-    val allData: AllData
+    val allData: AllData,
+    val vo2History: List<Vo2Point>      // ภายในช่วง 30 วัน เรียงเก่า -> ใหม่
 )
 
 class HealthRepository(private val context: Context) {
@@ -167,6 +170,14 @@ class HealthRepository(private val context: Context) {
         } else null
 
         val allData = loadAllData(granted, last30Start, zone)
+        val vo2History = if (HealthPerms.vo2 in granted) {
+            readPaged(
+                Vo2MaxRecord::class,
+                TimeRangeFilter.between(last30Start.atStartOfDay(zone).toInstant(), Instant.now())
+            ).records
+                .sortedBy { it.time }
+                .map { Vo2Point(it.time.atZone(zone), it.vo2MillilitersPerMinuteKilogram) }
+        } else emptyList()
 
         return Dashboard(
             runs = recent,
@@ -176,7 +187,8 @@ class HealthRepository(private val context: Context) {
             latestVo2 = latestVo2,
             today = allRuns.filter { it.date == today }.summary(),
             thisMonth = allRuns.filter { !it.date.isBefore(monthStart) }.summary(),
-            allData = allData
+            allData = allData,
+            vo2History = vo2History
         )
     }
 
@@ -236,6 +248,7 @@ class HealthRepository(private val context: Context) {
         // โซนหัวใจ: ฐาน = ค่าสูงสุดที่เคยวัดได้ใน 30 วันก่อนกิจกรรมถึงปัจจุบัน (ไม่ต่ำกว่าค่าสูงสุดของกิจกรรมนี้)
         var zones: List<ZoneTime>? = null
         var zoneMax: Int? = null
+        var hrPoints: List<HrPoint> = emptyList()
         if (maxBpm != null) {
             val refRange = TimeRangeFilter.between(
                 run.date.minusDays(WINDOW_DAYS - 1L).atStartOfDay(zone).toInstant(),
@@ -247,6 +260,10 @@ class HealthRepository(private val context: Context) {
             val base = maxOf(maxBpm, refMax ?: 0L).toInt()
             val samples = readPaged(HeartRateRecord::class, TimeRangeFilter.between(start, end))
                 .records.flatMap { r -> r.samples.map { it.time to it.beatsPerMinute } }
+            hrPoints = samples
+                .filter { !it.first.isBefore(start) && !it.first.isAfter(end) }
+                .sortedBy { it.first }
+                .map { HrPoint(it.first, it.second) }
             if (base > 0 && samples.isNotEmpty()) {
                 zones = computeZones(samples, start, end, base)
                 zoneMax = base
@@ -280,7 +297,8 @@ class HealthRepository(private val context: Context) {
             maxBpm = maxBpm,
             zones = zones,
             zoneMaxBpm = zoneMax,
-            vo2 = vo2
+            vo2 = vo2,
+            hr = hrPoints
         )
     }
 

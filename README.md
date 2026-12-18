@@ -6,6 +6,7 @@ Android app (Kotlin + Jetpack Compose) that reads running and wellness data from
 - `HealthRepository.kt` – Health Connect access (paged reads, aggregate per run, latest HRV/VO2max)
 - `HealthViewModel.kt` – UI state, availability / permission handling
 - `MainActivity.kt` – activity, permissions, sharing
+- `ChartView.kt` – small Canvas line chart (no external chart library)
 - `ActivityDetail.kt` – per-activity detail model and heart-rate-zone calculation
 - `HealthMetrics.kt` – list of every record type shown in the "ทั้งหมด" tab (label, unit, per-record summary)
 - `Screens.kt` – Compose UI (today / history / progress / all-data tabs)
@@ -33,3 +34,4 @@ Android app (Kotlin + Jetpack Compose) that reads running and wellness data from
 - Charts, Room cache, `READ_HEALTH_DATA_HISTORY` (data older than 30 days), strings.xml localization, app icon, R8 rules.
 - Health Connect data access policy, privacy policy and Play Console declarations are required before public release.
 - Tapping a run opens its detail: duration, energy (active/total), distance, steps, average pace, max/avg HR and time per HR zone (% of the highest HR seen in the last 30 days, not an age-based estimate). Missing data shows "—".
+- Activity detail also plots heart rate across the whole run (zone bands behind the line) and can be shared as CSV (summary table + per-sample HR). The VO2max tab summarises every reading in the last 30 days as a chart plus stats, with CSV export.
