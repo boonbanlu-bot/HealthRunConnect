@@ -71,13 +71,6 @@ private enum class Tab(val label: String, val icon: ImageVector) {
     VO2("VO₂max", Icons.Filled.Favorite)
 }
 
-private class Plan(val name: String, val detail: String)
-
-private val PLANS = listOf(
-    Plan("เริ่มต้นวิ่ง", "8 สัปดาห์ · 5 km"),
-    Plan("กลับมาวิ่ง", "6 สัปดาห์ · 5 km")
-)
-
 private val THAI_DAYS = listOf("จ.", "อ.", "พ.", "พฤ.", "ศ.", "ส.", "อา.")
 private val THAI_MONTHS = listOf(
     "มกราคม", "กุมภาพันธ์", "มีนาคม", "เมษายน", "พฤษภาคม", "มิถุนายน",
@@ -114,8 +107,6 @@ fun MainScreen(
     val data = state.data
     val loading = state.status is Status.Loading
     val rangeText = rangeLabel(rangeDays)
-    val ask: ((String) -> Unit)? =
-        if (data != null && !loading) ({ request: String -> onAsk(data, request) }) else null
 
     Scaffold(
         bottomBar = {
@@ -157,7 +148,7 @@ fun MainScreen(
                     item { ConnectCard(state, onConnect) }
                 }
                 when (tab) {
-                    Tab.TODAY -> item { TodayTab(data, ask, onOpenActivity, rangeText) }
+                    Tab.TODAY -> item { TodayTab(data, onOpenActivity, rangeText) }
                     Tab.HISTORY -> {
                         item { SectionTitle("ประวัติการวิ่ง $rangeText") }
                         if (data == null || data.runs.isEmpty()) {
@@ -272,7 +263,6 @@ private fun ConnectCard(state: UiState, onConnect: () -> Unit) {
 @Composable
 private fun TodayTab(
     data: Dashboard?,
-    ask: ((String) -> Unit)?,
     onOpen: (RunItem) -> Unit,
     rangeText: String
 ) {
@@ -385,31 +375,6 @@ private fun TodayTab(
             )
         } else {
             dayRuns.forEach { run -> RunCard(run) { onOpen(run) } }
-        }
-
-        SectionTitle("แผนซ้อมแนะนำ")
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            PLANS.forEach { plan ->
-                ElevatedCard(Modifier.weight(1f)) {
-                    Column(
-                        Modifier.fillMaxWidth().padding(14.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally
-                    ) {
-                        Text(plan.name, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
-                        Text(plan.detail, style = MaterialTheme.typography.bodySmall)
-                        Spacer(Modifier.height(10.dp))
-                        Button(
-                            onClick = {
-                                ask?.invoke(
-                                    "ช่วยทำแผนซ้อม \"${plan.name}\" (${plan.detail}) แบบรายสัปดาห์ " +
-                                        "ให้เหมาะกับข้อมูลการวิ่งของฉัน"
-                                )
-                            },
-                            enabled = ask != null
-                        ) { Text("ขอแผน") }
-                    }
-                }
-            }
         }
     }
 }
