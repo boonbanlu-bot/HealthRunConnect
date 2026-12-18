@@ -13,7 +13,13 @@ import androidx.activity.viewModels
 import androidx.compose.runtime.getValue
 import androidx.health.connect.client.HealthConnectClient
 import androidx.health.connect.client.PermissionController
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
 
@@ -26,6 +32,15 @@ class MainActivity : ComponentActivity() {
             statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
             navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
         )
+        // คงการเชื่อมต่อกับ Health Connect ขณะเปิดแอป: รีเฟรชเงียบ ๆ ทุก 2 นาทีเมื่อแอปอยู่หน้าจอ
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                while (isActive) {
+                    delay(AUTO_REFRESH_MS)
+                    vm.refresh(silent = true)
+                }
+            }
+        }
         setContent {
             val state by vm.state.collectAsStateWithLifecycle()
             val detail by vm.detail.collectAsStateWithLifecycle()
@@ -50,7 +65,7 @@ class MainActivity : ComponentActivity() {
                             else -> vm.refresh()
                         }
                     },
-                    onRefresh = vm::refresh,
+                    onRefresh = { vm.refresh() },
                     onAsk = { data, request -> shareToChatGpt(buildChatGptPrompt(data, request)) },
                     onExport = { saveHistoryToDropbox(it) }
                 )
@@ -61,7 +76,11 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         // ผู้ใช้อาจเพิ่ม/เพิกถอนสิทธิ์ใน Health Connect แล้วกลับมาที่แอป
-        vm.refresh()
+        vm.refresh(silent = true)
+    }
+
+    private companion object {
+        const val AUTO_REFRESH_MS = 2 * 60 * 1000L
     }
 
     private fun openHealthConnectInStore() {

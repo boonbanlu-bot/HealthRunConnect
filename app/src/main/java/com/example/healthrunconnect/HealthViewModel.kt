@@ -60,9 +60,16 @@ class HealthViewModel(app: Application) : AndroidViewModel(app) {
         _detail.value = null
     }
 
-    fun refresh() {
+    /**
+     * โหลดข้อมูลใหม่จาก Health Connect
+     * silent = true (ใช้ตอนรีเฟรชอัตโนมัติ): ไม่แสดงแถบโหลด, ไม่ยกเลิกงานที่กำลังโหลดอยู่,
+     * และถ้าอ่านพลาดชั่วคราวจะคงข้อมูลเดิมไว้บนหน้าจอ แทนที่จะขึ้นข้อผิดพลาด
+     */
+    fun refresh(silent: Boolean = false) {
+        if (silent && job?.isActive == true) return
         job?.cancel()
         job = viewModelScope.launch {
+            val keep = if (silent) _state.value.data else null
             when (repo.sdkStatus()) {
                 HealthConnectClient.SDK_AVAILABLE -> Unit
                 HealthConnectClient.SDK_UNAVAILABLE_PROVIDER_UPDATE_REQUIRED -> {
@@ -75,7 +82,7 @@ class HealthViewModel(app: Application) : AndroidViewModel(app) {
                 }
             }
 
-            _state.update { it.copy(status = Status.Loading) }
+            if (keep == null) _state.update { it.copy(status = Status.Loading) }
             try {
                 val granted = repo.grantedPermissions()
                 if (!granted.containsAll(HealthPerms.core)) {
@@ -91,7 +98,8 @@ class HealthViewModel(app: Application) : AndroidViewModel(app) {
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                _state.update { it.copy(status = Status.Error(e.localizedMessage)) }
+                // รีเฟรชอัตโนมัติพลาด: คงข้อมูลเดิมไว้ รอรอบถัดไป
+                if (keep == null) _state.update { it.copy(status = Status.Error(e.localizedMessage)) }
             }
         }
     }
