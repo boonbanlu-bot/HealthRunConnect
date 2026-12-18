@@ -19,7 +19,9 @@ data class ActivityDetail(
     val maxBpm: Long?,
     val zones: List<ZoneTime>?,
     /** อัตราการเต้นหัวใจสูงสุดที่ใช้เป็นฐานคำนวณโซน */
-    val zoneMaxBpm: Int?
+    val zoneMaxBpm: Int?,
+    /** VO₂max ล่าสุด ณ วันของกิจกรรม (หรือก่อนหน้านั้นไม่เกิน 30 วัน) พร้อมวันที่วัด */
+    val vo2: Reading?
 )
 
 sealed interface DetailState {

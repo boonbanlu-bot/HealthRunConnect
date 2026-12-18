@@ -253,6 +253,22 @@ class HealthRepository(private val context: Context) {
             }
         }
 
+        val vo2 = if (HealthPerms.vo2 in granted) {
+            client.readRecords(
+                ReadRecordsRequest(
+                    Vo2MaxRecord::class,
+                    timeRangeFilter = TimeRangeFilter.between(
+                        run.date.minusDays(WINDOW_DAYS - 1L).atStartOfDay(zone).toInstant(),
+                        run.date.plusDays(1).atStartOfDay(zone).toInstant()
+                    ),
+                    ascendingOrder = false,
+                    pageSize = 1
+                )
+            ).records.firstOrNull()?.let {
+                Reading(it.vo2MillilitersPerMinuteKilogram, it.time.atZone(zone).toLocalDate())
+            }
+        } else null
+
         return ActivityDetail(
             run = run,
             durationSec = run.durationSec,
@@ -263,7 +279,8 @@ class HealthRepository(private val context: Context) {
             avgBpm = if (HeartRateRecord.BPM_AVG in metrics) agg?.get(HeartRateRecord.BPM_AVG) else null,
             maxBpm = maxBpm,
             zones = zones,
-            zoneMaxBpm = zoneMax
+            zoneMaxBpm = zoneMax,
+            vo2 = vo2
         )
     }
 

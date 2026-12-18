@@ -532,6 +532,11 @@ private fun ActivityDetailBody(d: ActivityDetail) {
             caption = d.avgBpm?.let { "เฉลี่ย $it bpm" }
         )
 
+        MetricCard(
+            "VO₂max", d.vo2?.let { fmt(it.value, 1) } ?: EMPTY, "mL/kg/min",
+            caption = d.vo2?.let { "วัดเมื่อ ${it.date}" }
+        )
+
         SectionTitle("Heart rate zone")
         val zones = d.zones
         if (zones == null) {
