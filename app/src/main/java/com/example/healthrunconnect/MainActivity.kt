@@ -44,6 +44,7 @@ class MainActivity : ComponentActivity() {
         setContent {
             val state by vm.state.collectAsStateWithLifecycle()
             val detail by vm.detail.collectAsStateWithLifecycle()
+            val rangeDays by vm.rangeDays.collectAsStateWithLifecycle()
 
             val permissionLauncher = rememberLauncherForActivityResult(
                 PermissionController.createRequestPermissionResultContract()
@@ -53,6 +54,8 @@ class MainActivity : ComponentActivity() {
                 MainScreen(
                     state = state,
                     detail = detail,
+                    rangeDays = rangeDays,
+                    onRangeChange = vm::setRange,
                     onOpenActivity = vm::openActivity,
                     onCloseActivity = vm::closeActivity,
                     onConnect = {

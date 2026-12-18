@@ -31,6 +31,18 @@ data class UiState(
 class HealthViewModel(app: Application) : AndroidViewModel(app) {
 
     private val repo = HealthRepository(app)
+    private val prefs = app.getSharedPreferences("settings", android.content.Context.MODE_PRIVATE)
+    private val _rangeDays = MutableStateFlow(prefs.getInt(KEY_RANGE, HealthRepository.WINDOW_DAYS))
+    /** ช่วงข้อมูลที่แสดง (วัน), 0 = ทั้งหมด */
+    val rangeDays: StateFlow<Int> = _rangeDays.asStateFlow()
+
+    fun setRange(days: Int) {
+        if (days == _rangeDays.value) return
+        _rangeDays.value = days
+        prefs.edit().putInt(KEY_RANGE, days).apply()
+        refresh()
+    }
+
     private val _state = MutableStateFlow(UiState())
     val state: StateFlow<UiState> = _state.asStateFlow()
     private var job: Job? = null
@@ -89,7 +101,7 @@ class HealthViewModel(app: Application) : AndroidViewModel(app) {
                     _state.value = UiState(Status.PermissionNeeded)
                     return@launch
                 }
-                val data = repo.load(granted)
+                val data = repo.load(granted, _rangeDays.value)
                 _state.value = UiState(
                     status = Status.Ready,
                     data = data,
@@ -104,3 +116,5 @@ class HealthViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 }
+
+private const val KEY_RANGE = "range_days"

@@ -37,8 +37,11 @@ object HealthPerms {
     /** สิทธิ์อ่านข้อมูลทุกประเภทที่แท็บ "ข้อมูลทั้งหมด" ใช้ */
     val extra: Set<String> = ALL_METRICS.map { HealthPermission.getReadPermission(it.type) }.toSet()
 
+    /** อ่านข้อมูลย้อนหลังเกิน 30 วันก่อนวันที่อนุญาตครั้งแรก (ต้องมีเพื่อดูข้อมูลทั้งหมด) */
+    val history = HealthPermission.PERMISSION_READ_HEALTH_DATA_HISTORY
+
     /** ขอทั้งหมด แต่ทุกอย่างนอกจาก exercise + distance เป็น optional */
-    val all = core + setOf(heartRate, hrv, vo2) + extra
+    val all = core + setOf(heartRate, hrv, vo2) + extra + history
 }
 
 data class RunItem(
@@ -73,8 +76,16 @@ data class AllData(
 
 data class Vo2Point(val time: ZonedDateTime, val value: Double)
 
+/** ป้ายชื่อช่วงเวลา: 0 = ทั้งหมดที่มีใน Health Connect */
+fun rangeLabel(days: Int): String = when (days) {
+    0 -> "ทั้งหมดที่มี"
+    30 -> "30 วันล่าสุด"
+    365 -> "1 ปีล่าสุด"
+    else -> "$days วันล่าสุด"
+}
+
 data class Dashboard(
-    val runs: List<RunItem>,          // เฉพาะ 30 วันล่าสุด เรียงใหม่ -> เก่า
+    val runs: List<RunItem>,          // ภายในช่วงที่เลือก เรียงใหม่ -> เก่า
     val totalKm: Double,
     val avgBpmDuringRuns: Double?,
     val latestHrv: Reading?,
@@ -82,7 +93,8 @@ data class Dashboard(
     val today: PeriodSummary,
     val thisMonth: PeriodSummary,
     val allData: AllData,
-    val vo2History: List<Vo2Point>      // ภายในช่วง 30 วัน เรียงเก่า -> ใหม่
+    val vo2History: List<Vo2Point>,     // ภายในช่วงที่เลือก เรียงเก่า -> ใหม่
+    val windowDays: Int                 // 0 = ทั้งหมด
 )
 
 class HealthRepository(private val context: Context) {
@@ -97,10 +109,12 @@ class HealthRepository(private val context: Context) {
 
     suspend fun load(
         granted: Set<String>,
+        windowDays: Int = WINDOW_DAYS,
         today: LocalDate = LocalDate.now(),
         zone: ZoneId = ZoneId.systemDefault()
     ): Dashboard {
-        val last30Start = today.minusDays(WINDOW_DAYS - 1L)
+        // windowDays = 0 คือทั้งหมด (ย้อนหลัง 20 ปี ซึ่งเกินกว่าข้อมูลที่ Health Connect มี)
+        val last30Start = if (windowDays <= 0) today.minusYears(20) else today.minusDays(windowDays - 1L)
         val monthStart = today.withDayOfMonth(1)
         // ให้หน้าต่างข้อมูลครอบคลุมทั้ง "30 วันล่าสุด" และ "เดือนนี้" เสมอ
         val windowStart = if (last30Start.isBefore(monthStart)) last30Start else monthStart
@@ -169,7 +183,7 @@ class HealthRepository(private val context: Context) {
             }
         } else null
 
-        val allData = loadAllData(granted, last30Start, zone)
+        val allData = loadAllData(granted, last30Start, windowDays, zone)
         val vo2History = if (HealthPerms.vo2 in granted) {
             readPaged(
                 Vo2MaxRecord::class,
@@ -188,12 +202,13 @@ class HealthRepository(private val context: Context) {
             today = allRuns.filter { it.date == today }.summary(),
             thisMonth = allRuns.filter { !it.date.isBefore(monthStart) }.summary(),
             allData = allData,
-            vo2History = vo2History
+            vo2History = vo2History,
+            windowDays = windowDays
         )
     }
 
     /** อ่านข้อมูลทุกประเภทที่ได้รับสิทธิ์ ย้อนหลัง [WINDOW_DAYS] วัน แยก error ต่อประเภท ไม่ให้ประเภทเดียวล้มทั้งหมด */
-    private suspend fun loadAllData(granted: Set<String>, from: LocalDate, zone: ZoneId): AllData {
+    private suspend fun loadAllData(granted: Set<String>, from: LocalDate, windowDays: Int, zone: ZoneId): AllData {
         val range = TimeRangeFilter.between(from.atStartOfDay(zone).toInstant(), Instant.now())
         val groups = mutableListOf<MetricGroup>()
         val notGranted = mutableListOf<String>()
@@ -217,7 +232,7 @@ class HealthRepository(private val context: Context) {
                 MetricGroup(spec.label, 0, false, emptyList(), e.localizedMessage ?: "อ่านไม่สำเร็จ")
             }
         }
-        return AllData(groups, notGranted, WINDOW_DAYS)
+        return AllData(groups, notGranted, windowDays)
     }
 
     /** รายละเอียดกิจกรรมหนึ่งครั้ง: aggregate ในช่วงเวลาของกิจกรรม + โซนหัวใจจากตัวอย่าง HR */
@@ -314,6 +329,7 @@ class HealthRepository(private val context: Context) {
                 ReadRecordsRequest(
                     recordType = type,
                     timeRangeFilter = range,
+                    ascendingOrder = false,
                     pageSize = 1000,
                     pageToken = token
                 )

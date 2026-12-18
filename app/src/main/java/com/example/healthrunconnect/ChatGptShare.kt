@@ -25,14 +25,14 @@ fun buildChatGptPrompt(data: Dashboard, request: String = SUMMARY_REQUEST): Stri
     appendLine("ตอบเป็นภาษาไทย ถ้าข้อมูลไม่พอให้บอกตรง ๆ อย่าเดา")
     appendLine()
     appendLine("สรุป")
-    appendLine("- 30 วันล่าสุด: ${data.runs.size} ครั้ง, ${num(data.totalKm, 2)} km")
+    appendLine("- ${rangeLabel(data.windowDays)}: ${data.runs.size} ครั้ง, ${num(data.totalKm, 2)} km")
     appendLine("- เดือนนี้: ${data.thisMonth.runs} ครั้ง, ${num(data.thisMonth.km, 2)} km")
     appendLine("- วันนี้: ${data.today.runs} ครั้ง, ${num(data.today.km, 2)} km")
     appendLine("- หัวใจเฉลี่ยขณะวิ่ง: ${data.avgBpmDuringRuns?.let { "${num(it, 0)} bpm" } ?: "ไม่มีข้อมูล"}")
     appendLine("- HRV (RMSSD) ล่าสุด: ${data.latestHrv?.let { "${num(it.value, 1)} ms (${it.date})" } ?: "ไม่มีข้อมูล"}")
     appendLine("- VO2max ล่าสุด: ${data.latestVo2?.let { "${num(it.value, 1)} mL/kg/min (${it.date})" } ?: "ไม่มีข้อมูล"}")
     appendLine()
-    appendLine("ประวัติการวิ่ง 30 วันล่าสุด (วันเวลา | ระยะ | เวลา | pace | หัวใจเฉลี่ย)")
+    appendLine("ประวัติการวิ่ง ${rangeLabel(data.windowDays)} (วันเวลา | ระยะ | เวลา | pace | หัวใจเฉลี่ย)")
     if (data.runs.isEmpty()) appendLine("- ไม่มีข้อมูล")
     data.runs.forEach { run ->
         val pace = if (run.km >= 0.05 && run.durationSec > 0) {

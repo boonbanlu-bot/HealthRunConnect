@@ -33,6 +33,7 @@ import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.Button
 import androidx.compose.material3.ElevatedCard
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -88,6 +89,8 @@ private const val EMPTY = "—"
 fun MainScreen(
     state: UiState,
     detail: DetailState?,
+    rangeDays: Int,
+    onRangeChange: (Int) -> Unit,
     onOpenActivity: (RunItem) -> Unit,
     onCloseActivity: () -> Unit,
     onConnect: () -> Unit,
@@ -104,6 +107,7 @@ fun MainScreen(
     }
     val data = state.data
     val loading = state.status is Status.Loading
+    val rangeText = rangeLabel(rangeDays)
     val ask: ((String) -> Unit)? =
         if (data != null && !loading) ({ request: String -> onAsk(data, request) }) else null
 
@@ -123,6 +127,18 @@ fun MainScreen(
     ) { padding ->
         Column(Modifier.fillMaxSize().padding(padding)) {
             Header(loading, onRefresh)
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                listOf(30 to "30 วัน", 90 to "90 วัน", 365 to "1 ปี", 0 to "ทั้งหมด").forEach { (days, label) ->
+                    FilterChip(
+                        selected = rangeDays == days,
+                        onClick = { onRangeChange(days) },
+                        label = { Text(label) }
+                    )
+                }
+            }
             if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
 
             LazyColumn(
@@ -134,9 +150,9 @@ fun MainScreen(
                     item { ConnectCard(state, onConnect) }
                 }
                 when (tab) {
-                    Tab.TODAY -> item { TodayTab(data, ask, onOpenActivity) }
+                    Tab.TODAY -> item { TodayTab(data, ask, onOpenActivity, rangeText) }
                     Tab.HISTORY -> {
-                        item { SectionTitle("ประวัติการวิ่ง 30 วันล่าสุด") }
+                        item { SectionTitle("ประวัติการวิ่ง $rangeText") }
                         if (data == null || data.runs.isEmpty()) {
                             item { Text("ยังไม่มีข้อมูลการวิ่ง") }
                         } else {
@@ -150,9 +166,9 @@ fun MainScreen(
                             items(data.runs, key = { it.id }) { RunCard(it) { onOpenActivity(it) } }
                         }
                     }
-                    Tab.PROGRESS -> item { ProgressTab(data) }
+                    Tab.PROGRESS -> item { ProgressTab(data, rangeText) }
                     Tab.ALL -> item { AllDataTab(data?.allData) }
-                    Tab.VO2 -> item { Vo2Tab(data?.vo2History, onShareCsv) }
+                    Tab.VO2 -> item { Vo2Tab(data?.vo2History, rangeText, onShareCsv) }
                 }
             }
 
@@ -194,7 +210,12 @@ private fun ConnectCard(state: UiState, onConnect: () -> Unit) {
 }
 
 @Composable
-private fun TodayTab(data: Dashboard?, ask: ((String) -> Unit)?, onOpen: (RunItem) -> Unit) {
+private fun TodayTab(
+    data: Dashboard?,
+    ask: ((String) -> Unit)?,
+    onOpen: (RunItem) -> Unit,
+    rangeText: String
+) {
     val today = LocalDate.now()
     var selectedDay by rememberSaveable { mutableStateOf(today.toEpochDay()) }
     var monthStart by rememberSaveable { mutableStateOf(today.withDayOfMonth(1).toEpochDay()) }
@@ -299,7 +320,7 @@ private fun TodayTab(data: Dashboard?, ask: ((String) -> Unit)?, onOpen: (RunIte
         )
         if (dayRuns.isEmpty()) {
             Text(
-                if (data == null) "ยังไม่มีข้อมูล" else "ไม่มีการวิ่งในวันนี้ (แอปแสดงข้อมูล 30 วันล่าสุด)",
+                if (data == null) "ยังไม่มีข้อมูล" else "ไม่มีการวิ่งในวันนี้ (แสดงข้อมูล $rangeText)",
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         } else {
@@ -334,9 +355,9 @@ private fun TodayTab(data: Dashboard?, ask: ((String) -> Unit)?, onOpen: (RunIte
 }
 
 @Composable
-private fun ProgressTab(data: Dashboard?) {
+private fun ProgressTab(data: Dashboard?, rangeText: String) {
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        MetricCard("ระยะทางวิ่งรวม 30 วัน", data?.let { fmt(it.totalKm, 2) } ?: EMPTY, "km")
+        MetricCard("ระยะทางวิ่งรวม $rangeText", data?.let { fmt(it.totalKm, 2) } ?: EMPTY, "km")
         MetricCard("สรุปวันนี้", data?.today?.text() ?: EMPTY)
         MetricCard("สรุปเดือนนี้", data?.thisMonth?.text() ?: EMPTY)
         MetricCard("Heart Rate (เฉลี่ยขณะวิ่ง)", data?.avgBpmDuringRuns?.let { fmt(it, 0) } ?: EMPTY, "bpm")
@@ -359,7 +380,7 @@ private fun AllDataTab(all: AllData?) {
     }
     val withData = all.groups.count { it.count > 0 }
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        SectionTitle("ข้อมูลทั้งหมด ${all.windowDays} วันล่าสุด")
+        SectionTitle("ข้อมูลทั้งหมด ${rangeLabel(all.windowDays)}")
         Text(
             "มีข้อมูล $withData จาก ${all.groups.size} ประเภทที่อนุญาตแล้ว • แตะการ์ดเพื่อดูรายการ",
             style = MaterialTheme.typography.bodySmall,
@@ -654,12 +675,12 @@ private fun formatDurationHms(sec: Long): String =
     String.format(Locale.US, "%d:%02d:%02d", sec / 3600, sec % 3600 / 60, sec % 60)
 
 @Composable
-private fun Vo2Tab(points: List<Vo2Point>?, onShareCsv: (fileName: String, csv: String) -> Unit) {
+private fun Vo2Tab(points: List<Vo2Point>?, rangeText: String, onShareCsv: (fileName: String, csv: String) -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         SectionTitle("สรุป VO₂max")
         if (points.isNullOrEmpty()) {
             Text(
-                "ยังไม่มีข้อมูล VO₂max ใน 30 วันล่าสุด (หรือยังไม่ได้อนุญาตสิทธิ์)",
+                "ยังไม่มีข้อมูล VO₂max ใน $rangeText (หรือยังไม่ได้อนุญาตสิทธิ์)",
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             return
