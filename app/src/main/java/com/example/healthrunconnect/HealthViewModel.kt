@@ -35,7 +35,30 @@ class HealthViewModel(app: Application) : AndroidViewModel(app) {
     val state: StateFlow<UiState> = _state.asStateFlow()
     private var job: Job? = null
 
+    private val _detail = MutableStateFlow<DetailState?>(null)
+    val detail: StateFlow<DetailState?> = _detail.asStateFlow()
+    private var detailJob: Job? = null
+
     fun sdkStatus(): Int = repo.sdkStatus()
+
+    fun openActivity(run: RunItem) {
+        detailJob?.cancel()
+        _detail.value = DetailState.Loading(run)
+        detailJob = viewModelScope.launch {
+            try {
+                _detail.value = DetailState.Ready(repo.loadDetail(run, repo.grantedPermissions()))
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _detail.value = DetailState.Error(run, e.localizedMessage)
+            }
+        }
+    }
+
+    fun closeActivity() {
+        detailJob?.cancel()
+        _detail.value = null
+    }
 
     fun refresh() {
         job?.cancel()

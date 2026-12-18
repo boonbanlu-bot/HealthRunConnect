@@ -4,11 +4,14 @@ import android.content.Context
 import androidx.health.connect.client.HealthConnectClient
 import androidx.health.connect.client.permission.HealthPermission
 import androidx.health.connect.client.aggregate.AggregateMetric
+import androidx.health.connect.client.records.ActiveCaloriesBurnedRecord
 import androidx.health.connect.client.records.DistanceRecord
 import androidx.health.connect.client.records.ExerciseSessionRecord
 import androidx.health.connect.client.records.HeartRateRecord
 import androidx.health.connect.client.records.HeartRateVariabilityRmssdRecord
 import androidx.health.connect.client.records.Record
+import androidx.health.connect.client.records.StepsRecord
+import androidx.health.connect.client.records.TotalCaloriesBurnedRecord
 import androidx.health.connect.client.records.Vo2MaxRecord
 import androidx.health.connect.client.request.AggregateRequest
 import androidx.health.connect.client.request.ReadRecordsRequest
@@ -203,6 +206,65 @@ class HealthRepository(private val context: Context) {
             }
         }
         return AllData(groups, notGranted, WINDOW_DAYS)
+    }
+
+    /** รายละเอียดกิจกรรมหนึ่งครั้ง: aggregate ในช่วงเวลาของกิจกรรม + โซนหัวใจจากตัวอย่าง HR */
+    suspend fun loadDetail(
+        run: RunItem,
+        granted: Set<String>,
+        zone: ZoneId = ZoneId.systemDefault()
+    ): ActivityDetail {
+        val start = run.startedAt.toInstant()
+        val end = start.plusSeconds(run.durationSec)
+        fun has(type: KClass<out Record>) = HealthPermission.getReadPermission(type) in granted
+
+        val metrics = buildSet<AggregateMetric<*>> {
+            if (has(DistanceRecord::class)) add(DistanceRecord.DISTANCE_TOTAL)
+            if (has(StepsRecord::class)) add(StepsRecord.COUNT_TOTAL)
+            if (has(ActiveCaloriesBurnedRecord::class)) add(ActiveCaloriesBurnedRecord.ACTIVE_CALORIES_TOTAL)
+            if (has(TotalCaloriesBurnedRecord::class)) add(TotalCaloriesBurnedRecord.ENERGY_TOTAL)
+            if (has(HeartRateRecord::class)) {
+                add(HeartRateRecord.BPM_AVG)
+                add(HeartRateRecord.BPM_MAX)
+            }
+        }
+        val agg = if (metrics.isEmpty()) null else client.aggregate(
+            AggregateRequest(metrics = metrics, timeRangeFilter = TimeRangeFilter.between(start, end))
+        )
+        val maxBpm = if (HeartRateRecord.BPM_MAX in metrics) agg?.get(HeartRateRecord.BPM_MAX) else null
+
+        // โซนหัวใจ: ฐาน = ค่าสูงสุดที่เคยวัดได้ใน 30 วันก่อนกิจกรรมถึงปัจจุบัน (ไม่ต่ำกว่าค่าสูงสุดของกิจกรรมนี้)
+        var zones: List<ZoneTime>? = null
+        var zoneMax: Int? = null
+        if (maxBpm != null) {
+            val refRange = TimeRangeFilter.between(
+                run.date.minusDays(WINDOW_DAYS - 1L).atStartOfDay(zone).toInstant(),
+                Instant.now()
+            )
+            val refMax = client.aggregate(
+                AggregateRequest(setOf(HeartRateRecord.BPM_MAX), refRange)
+            )[HeartRateRecord.BPM_MAX]
+            val base = maxOf(maxBpm, refMax ?: 0L).toInt()
+            val samples = readPaged(HeartRateRecord::class, TimeRangeFilter.between(start, end))
+                .records.flatMap { r -> r.samples.map { it.time to it.beatsPerMinute } }
+            if (base > 0 && samples.isNotEmpty()) {
+                zones = computeZones(samples, start, end, base)
+                zoneMax = base
+            }
+        }
+
+        return ActivityDetail(
+            run = run,
+            durationSec = run.durationSec,
+            activeKcal = agg?.get(ActiveCaloriesBurnedRecord.ACTIVE_CALORIES_TOTAL)?.inKilocalories,
+            totalKcal = agg?.get(TotalCaloriesBurnedRecord.ENERGY_TOTAL)?.inKilocalories,
+            km = agg?.get(DistanceRecord.DISTANCE_TOTAL)?.inKilometers,
+            steps = agg?.get(StepsRecord.COUNT_TOTAL),
+            avgBpm = if (HeartRateRecord.BPM_AVG in metrics) agg?.get(HeartRateRecord.BPM_AVG) else null,
+            maxBpm = maxBpm,
+            zones = zones,
+            zoneMaxBpm = zoneMax
+        )
     }
 
     private class Paged<T>(val records: List<T>, val truncated: Boolean)

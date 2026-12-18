@@ -28,6 +28,7 @@ class MainActivity : ComponentActivity() {
         )
         setContent {
             val state by vm.state.collectAsStateWithLifecycle()
+            val detail by vm.detail.collectAsStateWithLifecycle()
 
             val permissionLauncher = rememberLauncherForActivityResult(
                 PermissionController.createRequestPermissionResultContract()
@@ -36,6 +37,9 @@ class MainActivity : ComponentActivity() {
             AppTheme {
                 MainScreen(
                     state = state,
+                    detail = detail,
+                    onOpenActivity = vm::openActivity,
+                    onCloseActivity = vm::closeActivity,
                     onConnect = {
                         when (vm.sdkStatus()) {
                             HealthConnectClient.SDK_AVAILABLE -> permissionLauncher.launch(HealthPerms.all)

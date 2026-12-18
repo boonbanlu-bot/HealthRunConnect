@@ -1,5 +1,6 @@
 package com.example.healthrunconnect
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -20,6 +21,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.Home
@@ -90,12 +92,20 @@ private const val EMPTY = "—"
 @Composable
 fun MainScreen(
     state: UiState,
+    detail: DetailState?,
+    onOpenActivity: (RunItem) -> Unit,
+    onCloseActivity: () -> Unit,
     onConnect: () -> Unit,
     onRefresh: () -> Unit,
     onAsk: (Dashboard, String) -> Unit,
     onExport: (List<RunItem>) -> Unit
 ) {
     var tab by rememberSaveable { mutableStateOf(Tab.TODAY) }
+    if (detail != null) {
+        BackHandler(onBack = onCloseActivity)
+        ActivityDetailScreen(detail, onCloseActivity)
+        return
+    }
     val data = state.data
     val loading = state.status is Status.Loading
     val ask: ((String) -> Unit)? =
@@ -128,7 +138,7 @@ fun MainScreen(
                     item { ConnectCard(state, onConnect) }
                 }
                 when (tab) {
-                    Tab.TODAY -> item { TodayTab(data, ask) }
+                    Tab.TODAY -> item { TodayTab(data, ask, onOpenActivity) }
                     Tab.HISTORY -> {
                         item { SectionTitle("ประวัติการวิ่ง 30 วันล่าสุด") }
                         if (data == null || data.runs.isEmpty()) {
@@ -141,7 +151,7 @@ fun MainScreen(
                                     modifier = Modifier.fillMaxWidth()
                                 ) { Text("บันทึกลง Dropbox") }
                             }
-                            items(data.runs, key = { it.id }) { RunCard(it) }
+                            items(data.runs, key = { it.id }) { RunCard(it) { onOpenActivity(it) } }
                         }
                     }
                     Tab.PROGRESS -> item { ProgressTab(data) }
@@ -197,7 +207,7 @@ private fun ConnectCard(state: UiState, onConnect: () -> Unit) {
 }
 
 @Composable
-private fun TodayTab(data: Dashboard?, ask: ((String) -> Unit)?) {
+private fun TodayTab(data: Dashboard?, ask: ((String) -> Unit)?, onOpen: (RunItem) -> Unit) {
     val today = LocalDate.now()
     var selectedDay by rememberSaveable { mutableStateOf(today.toEpochDay()) }
     val monday = today.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
@@ -242,7 +252,7 @@ private fun TodayTab(data: Dashboard?, ask: ((String) -> Unit)?) {
             }
         }
 
-        data?.runs?.filter { it.date == selected }?.forEach { RunCard(it) }
+        data?.runs?.filter { it.date == selected }?.forEach { run -> RunCard(run) { onOpen(run) } }
 
         SectionTitle("เลือกการซ้อม")
         Text(
@@ -413,8 +423,8 @@ private fun SectionTitle(text: String) {
 }
 
 @Composable
-private fun RunCard(run: RunItem) {
-    CardColumn {
+private fun RunCard(run: RunItem, onClick: () -> Unit) {
+    CardColumn(onClick) {
         Text("${run.startedAt.format(DATE_TIME_FMT)} • ${fmt(run.km, 2)} km", fontWeight = FontWeight.Bold)
         Text(
             listOfNotNull(
@@ -440,8 +450,10 @@ private fun MetricCard(title: String, value: String, unit: String = "", caption:
 }
 
 @Composable
-private fun CardColumn(content: @Composable ColumnScope.() -> Unit) {
-    ElevatedCard(Modifier.fillMaxWidth()) {
+private fun CardColumn(onClick: (() -> Unit)? = null, content: @Composable ColumnScope.() -> Unit) {
+    ElevatedCard(
+        Modifier.fillMaxWidth().then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
+    ) {
         Column(Modifier.padding(16.dp), content = content)
     }
 }
@@ -472,3 +484,102 @@ private fun formatPace(durationSec: Long, km: Double): String? {
     val p = (durationSec / km).roundToInt()
     return String.format(Locale.US, "%d:%02d /km", p / 60, p % 60)
 }
+
+@Composable
+private fun ActivityDetailScreen(state: DetailState, onBack: () -> Unit) {
+    val run = state.run
+    Scaffold { padding ->
+        Column(Modifier.fillMaxSize().padding(padding)) {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(start = 4.dp, end = 16.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                IconButton(onClick = onBack) {
+                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "กลับ")
+                }
+                Text(
+                    run.startedAt.format(DATE_TIME_FMT),
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+            when (state) {
+                is DetailState.Loading -> LinearProgressIndicator(Modifier.fillMaxWidth())
+                is DetailState.Error -> Text(
+                    "อ่านรายละเอียดไม่สำเร็จ: ${state.message ?: "โปรดลองอีกครั้ง"}",
+                    modifier = Modifier.padding(16.dp)
+                )
+                is DetailState.Ready -> LazyColumn(
+                    contentPadding = PaddingValues(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) { item { ActivityDetailBody(state.detail) } }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ActivityDetailBody(d: ActivityDetail) {
+    val km = d.km ?: d.run.km.takeIf { it > 0 }
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        MetricCard("ระยะเวลา (Duration)", formatDurationHms(d.durationSec))
+        MetricCard("พลังงานที่เผาผลาญ (Energy burned)", energyText(d), caption = energyCaption(d))
+        MetricCard("ระยะทาง (Distance)", km?.let { fmt(it, 2) } ?: EMPTY, "km")
+        MetricCard("ก้าวเดิน (Steps)", d.steps?.toString() ?: EMPTY)
+        MetricCard("Pace เฉลี่ย (Avg)", km?.let { formatPace(d.durationSec, it) } ?: EMPTY)
+        MetricCard(
+            "Heart rate สูงสุด (Max)", d.maxBpm?.toString() ?: EMPTY, "bpm",
+            caption = d.avgBpm?.let { "เฉลี่ย $it bpm" }
+        )
+
+        SectionTitle("Heart rate zone")
+        val zones = d.zones
+        if (zones == null) {
+            Text(
+                "ไม่มีข้อมูลหัวใจเพียงพอสำหรับคำนวณโซน",
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        } else {
+            val total = zones.sumOf { it.seconds }.coerceAtLeast(1)
+            zones.forEach { z ->
+                CardColumn {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(z.name, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                        Text(formatDurationHms(z.seconds))
+                    }
+                    Text(
+                        "${z.range} • ${(z.seconds * 100.0 / total).roundToInt()}%",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    LinearProgressIndicator(
+                        progress = { z.seconds.toFloat() / total },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            }
+            Text(
+                "โซนคิดจาก % ของ HR สูงสุด ${d.zoneMaxBpm} bpm (ค่าสูงสุดที่วัดได้ใน 30 วัน) " +
+                    "Z1 <60% • Z2 60–70% • Z3 70–80% • Z4 80–90% • Z5 ≥90%",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
+}
+
+private fun energyText(d: ActivityDetail): String {
+    val kcal = d.activeKcal ?: d.totalKcal ?: return EMPTY
+    return "${fmt(kcal, 0)} kcal"
+}
+
+private fun energyCaption(d: ActivityDetail): String? = when {
+    d.activeKcal != null && d.totalKcal != null -> "Active (รวมทั้งหมด ${fmt(d.totalKcal, 0)} kcal)"
+    d.activeKcal != null -> "Active"
+    d.totalKcal != null -> "รวมทั้งหมด (ไม่มีค่า Active)"
+    else -> null
+}
+
+private fun formatDurationHms(sec: Long): String =
+    String.format(Locale.US, "%d:%02d:%02d", sec / 3600, sec % 3600 / 60, sec % 60)
