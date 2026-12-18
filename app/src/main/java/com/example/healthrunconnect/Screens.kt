@@ -22,6 +22,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.Home
@@ -53,10 +55,8 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
-import java.time.temporal.TemporalAdjusters
 import java.util.Locale
 import kotlin.math.roundToInt
 
@@ -86,6 +86,10 @@ private val PLANS = listOf(
 )
 
 private val THAI_DAYS = listOf("จ.", "อ.", "พ.", "พฤ.", "ศ.", "ส.", "อา.")
+private val THAI_MONTHS = listOf(
+    "มกราคม", "กุมภาพันธ์", "มีนาคม", "เมษายน", "พฤษภาคม", "มิถุนายน",
+    "กรกฎาคม", "สิงหาคม", "กันยายน", "ตุลาคม", "พฤศจิกายน", "ธันวาคม"
+)
 private val DATE_TIME_FMT: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm", Locale.US)
 private const val EMPTY = "—"
 
@@ -210,49 +214,114 @@ private fun ConnectCard(state: UiState, onConnect: () -> Unit) {
 private fun TodayTab(data: Dashboard?, ask: ((String) -> Unit)?, onOpen: (RunItem) -> Unit) {
     val today = LocalDate.now()
     var selectedDay by rememberSaveable { mutableStateOf(today.toEpochDay()) }
-    val monday = today.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
+    var monthStart by rememberSaveable { mutableStateOf(today.withDayOfMonth(1).toEpochDay()) }
+    val month = LocalDate.ofEpochDay(monthStart)
     val selected = LocalDate.ofEpochDay(selectedDay)
-        .let { if (it.isBefore(monday) || it.isAfter(today)) today else it }
+    val isCurrentMonth = month == today.withDayOfMonth(1)
 
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        // หัวเดือน + ปุ่มเลื่อนเดือน
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = { monthStart = month.minusMonths(1).toEpochDay() }) {
+                Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, contentDescription = "เดือนก่อนหน้า")
+            }
+            Text(
+                "${THAI_MONTHS[month.monthValue - 1]} ${month.year + 543}",
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.Bold,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.weight(1f)
+            )
+            IconButton(
+                onClick = { monthStart = month.plusMonths(1).toEpochDay() },
+                enabled = !isCurrentMonth
+            ) {
+                Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = "เดือนถัดไป")
+            }
+        }
+
         Row(Modifier.fillMaxWidth()) {
-            (0..6).forEach { i ->
-                val day = monday.plusDays(i.toLong())
-                val isSelected = day == selected
-                Column(
-                    modifier = Modifier
-                        .weight(1f)
-                        .clickable(enabled = !day.isAfter(today)) { selectedDay = day.toEpochDay() },
-                    horizontalAlignment = Alignment.CenterHorizontally
-                ) {
-                    Text(THAI_DAYS[i], color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Box(
-                        Modifier
-                            .padding(vertical = 6.dp)
-                            .size(36.dp)
-                            .clip(CircleShape)
-                            .background(if (isSelected) MaterialTheme.colorScheme.onSurface else Color.Transparent),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            "${day.dayOfMonth}",
-                            color = if (isSelected) MaterialTheme.colorScheme.surface
-                            else MaterialTheme.colorScheme.onSurface
-                        )
+            THAI_DAYS.forEach {
+                Text(
+                    it,
+                    modifier = Modifier.weight(1f),
+                    textAlign = TextAlign.Center,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+
+        // ตารางวันของเดือน (เริ่มวันจันทร์)
+        val lead = month.dayOfWeek.value - 1
+        val cells: List<LocalDate?> = List(lead) { null } +
+            (1..month.lengthOfMonth()).map { month.withDayOfMonth(it) }
+        cells.chunked(7).forEach { week ->
+            Row(Modifier.fillMaxWidth()) {
+                (0..6).forEach { i ->
+                    val day = week.getOrNull(i)
+                    if (day == null) {
+                        Spacer(Modifier.weight(1f))
+                    } else {
+                        val isSelected = day == selected
+                        val future = day.isAfter(today)
+                        val ran = data?.runs?.any { it.date == day } == true
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clickable(enabled = !future) { selectedDay = day.toEpochDay() },
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            Box(
+                                Modifier
+                                    .padding(top = 4.dp)
+                                    .size(36.dp)
+                                    .clip(CircleShape)
+                                    .background(
+                                        when {
+                                            isSelected -> MaterialTheme.colorScheme.onSurface
+                                            day == today -> MaterialTheme.colorScheme.surfaceVariant
+                                            else -> Color.Transparent
+                                        }
+                                    ),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    "${day.dayOfMonth}",
+                                    color = when {
+                                        isSelected -> MaterialTheme.colorScheme.surface
+                                        future -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f)
+                                        else -> MaterialTheme.colorScheme.onSurface
+                                    }
+                                )
+                            }
+                            // จุดบอกว่าวันนั้นมีการวิ่ง
+                            Box(
+                                Modifier
+                                    .padding(vertical = 3.dp)
+                                    .size(7.dp)
+                                    .clip(CircleShape)
+                                    .background(if (ran) MaterialTheme.colorScheme.primary else Color.Transparent)
+                            )
+                        }
                     }
-                    // จุดบอกว่าวันนั้นมีการวิ่ง
-                    val ran = data?.runs?.any { it.date == day } == true
-                    Box(
-                        Modifier
-                            .size(7.dp)
-                            .clip(CircleShape)
-                            .background(if (ran) MaterialTheme.colorScheme.primary else Color.Transparent)
-                    )
                 }
             }
         }
 
-        data?.runs?.filter { it.date == selected }?.forEach { run -> RunCard(run) { onOpen(run) } }
+        val dayRuns = data?.runs?.filter { it.date == selected }.orEmpty()
+        Text(
+            "${selected.dayOfMonth} ${THAI_MONTHS[selected.monthValue - 1]} ${selected.year + 543}",
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.Bold
+        )
+        if (dayRuns.isEmpty()) {
+            Text(
+                if (data == null) "ยังไม่มีข้อมูล" else "ไม่มีการวิ่งในวันนี้ (แอปแสดงข้อมูล 30 วันล่าสุด)",
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        } else {
+            dayRuns.forEach { run -> RunCard(run) { onOpen(run) } }
+        }
 
         SectionTitle("เลือกการซ้อม")
         Text(
