@@ -35,7 +35,6 @@ data class UiState(
 class HealthViewModel(app: Application) : AndroidViewModel(app) {
 
     private val repo = HealthRepository(app)
-    }
     private val prefs = app.getSharedPreferences("settings", android.content.Context.MODE_PRIVATE)
     private val _rangeDays = MutableStateFlow(prefs.getInt(KEY_RANGE, HealthRepository.WINDOW_DAYS))
     /** ช่วงข้อมูลที่แสดง (วัน), 0 = ทั้งหมด */
