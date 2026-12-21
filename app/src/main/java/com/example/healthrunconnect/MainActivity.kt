@@ -68,8 +68,8 @@ class MainActivity : ComponentActivity() {
                 PermissionController.createRequestPermissionResultContract()
             ) { vm.refresh() }
 
-            val routeLauncher = rememberLauncherForActivityResult(ExerciseRouteRequestContract()) {
-                vm.reloadDetail()
+            val routeLauncher = rememberLauncherForActivityResult(ExerciseRouteRequestContract()) { route ->
+                vm.onRouteGranted(route)
             }
 
             val saveCsvLauncher = rememberLauncherForActivityResult(

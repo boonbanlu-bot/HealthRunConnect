@@ -617,7 +617,7 @@ private fun ActivityDetailBody(
                 Button(onClick = { onRequestRoute(d.run.id) }) { Text("อนุญาตดูเส้นทาง") }
             }
             else -> Text(
-                "ไม่มีข้อมูลพิกัด GPS ของกิจกรรมนี้",
+                d.routeNote ?: "ไม่มีข้อมูลพิกัด GPS ของกิจกรรมนี้",
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }

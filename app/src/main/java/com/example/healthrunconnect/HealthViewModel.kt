@@ -2,6 +2,7 @@ package com.example.healthrunconnect
 
 import android.app.Application
 import androidx.health.connect.client.HealthConnectClient
+import androidx.health.connect.client.records.ExerciseRoute
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CancellationException
@@ -105,6 +106,39 @@ class HealthViewModel(app: Application) : AndroidViewModel(app) {
     /** โหลดรายละเอียดกิจกรรมที่เปิดอยู่ใหม่ (เช่น หลังผู้ใช้อนุญาตให้ดูเส้นทาง) */
     fun reloadDetail() {
         _detail.value?.run?.let { openActivity(it) }
+    }
+
+    /** ผู้ใช้อนุญาตดูเส้นทางแล้ว: ใช้เส้นทางที่ Health Connect ส่งกลับมาทันที (null = ไม่ได้รับอนุญาต/ไม่มีข้อมูล) */
+    fun onRouteGranted(route: ExerciseRoute?) {
+        val pts = route?.route.orEmpty().map { RoutePoint(it.time, it.latitude, it.longitude) }.sortedBy { it.time }
+        if (pts.size < 2) {
+            _detail.update { st ->
+                if (st is DetailState.Ready) {
+                    DetailState.Ready(
+                        st.detail.copy(
+                            routeConsentRequired = false,
+                            routeNote = "ไม่ได้รับอนุญาตให้ดูเส้นทาง หรือ Health Connect ไม่ส่งพิกัดกลับมา"
+                        )
+                    )
+                } else st
+            }
+            return
+        }
+        _detail.update { st ->
+            if (st !is DetailState.Ready) st
+            else {
+                val d = st.detail
+                val start = d.run.startedAt.toInstant()
+                DetailState.Ready(
+                    d.copy(
+                        route = pts,
+                        routeConsentRequired = false,
+                        routeNote = null,
+                        pace = if (d.pace.size >= 2) d.pace else paceFromRoute(pts, start)
+                    )
+                )
+            }
+        }
     }
 
     fun closeActivity() {

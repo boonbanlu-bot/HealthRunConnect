@@ -43,6 +43,8 @@ data class ActivityDetail(
     val route: List<RoutePoint> = emptyList(),
     /** true = มีเส้นทางแต่ต้องให้ผู้ใช้อนุญาตการเข้าถึงเส้นทางของกิจกรรมนี้ก่อน */
     val routeConsentRequired: Boolean = false,
+    /** เหตุผลที่ไม่มีเส้นทาง (แสดงให้ผู้ใช้เห็น) */
+    val routeNote: String? = null,
     /** pace ตลอดกิจกรรม (ว่างถ้าไม่มีข้อมูลความเร็วหรือ GPS) */
     val pace: List<PacePoint> = emptyList()
 )

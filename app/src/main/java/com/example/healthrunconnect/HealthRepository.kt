@@ -366,18 +366,25 @@ class HealthRepository(private val context: Context) {
         // เส้นทาง GPS: อาจต้องขออนุญาตรายกิจกรรม (ConsentRequired)
         var route: List<RoutePoint> = emptyList()
         var routeConsent = false
+        var routeNote: String? = null
+        var routeFailed = false
         try {
             when (val r = client.readRecord(ExerciseSessionRecord::class, run.id).record.exerciseRouteResult) {
-                is ExerciseRouteResult.Data -> route = r.exerciseRoute.route
-                    .map { RoutePoint(it.time, it.latitude, it.longitude) }
-                    .sortedBy { it.time }
+                is ExerciseRouteResult.Data -> {
+                    route = r.exerciseRoute.route
+                        .map { RoutePoint(it.time, it.latitude, it.longitude) }
+                        .sortedBy { it.time }
+                    if (route.size < 2) routeNote = "Health Connect มีเส้นทางแต่มีพิกัดไม่พอวาดแผนที่ (${route.size} จุด)"
+                }
                 is ExerciseRouteResult.ConsentRequired -> routeConsent = true
-                else -> Unit
+                else -> routeNote = "Health Connect ไม่มีข้อมูลเส้นทาง GPS ของกิจกรรมนี้ " +
+                    "(แอปต้นทางอาจไม่ได้บันทึก GPS หรือไม่ได้แชร์เส้นทางเข้า Health Connect)"
             }
         } catch (e: CancellationException) {
             throw e
-        } catch (_: Exception) {
-            // อ่านเส้นทางไม่ได้: ข้ามส่วนนี้ ส่วนอื่นของรายละเอียดยังแสดงตามปกติ
+        } catch (e: Exception) {
+            routeFailed = true
+            routeNote = "อ่านเส้นทางไม่สำเร็จ: ${e.javaClass.simpleName} ${e.localizedMessage ?: ""}".trim()
         }
 
         // pace: ใช้ความเร็วจาก Health Connect ก่อน ถ้าไม่มีให้คำนวณจากเส้นทาง GPS
@@ -409,10 +416,11 @@ class HealthRepository(private val context: Context) {
             hr = hrPoints,
             route = route,
             routeConsentRequired = routeConsent,
+            routeNote = routeNote,
             pace = pace
         )
         // ไม่บันทึกกรณีรอผู้ใช้อนุญาตเส้นทาง เพื่อให้เปิดครั้งหน้าแล้วอ่านเส้นทางใหม่ได้
-        if (settled && !routeConsent) withContext(Dispatchers.IO) { store.saveDetail(detail, permKey) }
+        if (settled && !routeConsent && !routeFailed) withContext(Dispatchers.IO) { store.saveDetail(detail, permKey) }
         return detail
     }
 
