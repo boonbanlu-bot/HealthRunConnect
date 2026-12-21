@@ -93,6 +93,7 @@ fun MainScreen(
     onOpenActivity: (RunItem) -> Unit,
     onCloseActivity: () -> Unit,
     onRequestRoute: (sessionId: String) -> Unit,
+    onClearLocalData: () -> Unit,
     onConnect: () -> Unit,
     onRefresh: () -> Unit,
     onAsk: (Dashboard, String) -> Unit,
@@ -124,7 +125,7 @@ fun MainScreen(
         }
     ) { padding ->
         Column(Modifier.fillMaxSize().padding(padding)) {
-            Header(loading, onRefresh)
+            Header(loading, syncText(state), onRefresh)
             Row(
                 Modifier.fillMaxWidth().padding(horizontal = 16.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -169,6 +170,11 @@ fun MainScreen(
                     Tab.ALL -> item { AllDataTab(data?.allData) }
                     Tab.VO2 -> item { Vo2Tab(data?.vo2History, rangeText, onShareCsv) }
                 }
+                item {
+                    TextButton(onClick = onClearLocalData, modifier = Modifier.fillMaxWidth()) {
+                        Text("ล้างข้อมูลที่บันทึกในเครื่อง")
+                    }
+                }
             }
 
         }
@@ -176,17 +182,25 @@ fun MainScreen(
 }
 
 @Composable
-private fun Header(loading: Boolean, onRefresh: () -> Unit) {
+private fun Header(loading: Boolean, subtitle: String?, onRefresh: () -> Unit) {
     Row(
         modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Text(
-            "HealthRun",
-            style = MaterialTheme.typography.headlineSmall,
-            fontWeight = FontWeight.Bold,
-            modifier = Modifier.weight(1f)
-        )
+        Column(Modifier.weight(1f)) {
+            Text(
+                "HealthRun",
+                style = MaterialTheme.typography.headlineSmall,
+                fontWeight = FontWeight.Bold
+            )
+            if (subtitle != null) {
+                Text(
+                    subtitle,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
         IconButton(onClick = onRefresh, enabled = !loading) {
             Icon(Icons.Filled.Refresh, contentDescription = "รีเฟรชข้อมูล")
         }
@@ -244,6 +258,14 @@ private fun AccountCard(
             }
         }
     }
+}
+
+/** ข้อความสถานะการซิงค์ใต้ชื่อแอป เช่น "ซิงค์ล่าสุด 08:46" */
+private fun syncText(state: UiState): String? {
+    val ms = state.lastSyncMs ?: return null
+    val time = java.time.Instant.ofEpochMilli(ms).atZone(java.time.ZoneId.systemDefault())
+        .format(DateTimeFormatter.ofPattern("d MMM HH:mm", Locale.US))
+    return if (state.fromCache) "ข้อมูลที่บันทึกไว้ในเครื่อง • $time • กำลังซิงค์…" else "ซิงค์ล่าสุด $time"
 }
 
 @Composable

@@ -71,6 +71,7 @@ class MainActivity : ComponentActivity() {
                     onRangeChange = vm::setRange,
                     onOpenActivity = vm::openActivity,
                     onCloseActivity = vm::closeActivity,
+                    onClearLocalData = vm::clearLocalData,
                     onRequestRoute = { sessionId -> routeLauncher.launch(sessionId) },
                     onConnect = {
                         when (vm.sdkStatus()) {

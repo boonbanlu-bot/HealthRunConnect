@@ -25,7 +25,11 @@ sealed interface Status {
 data class UiState(
     val status: Status = Status.Idle,
     val data: Dashboard? = null,
-    val missingOptionalPermissions: Boolean = false
+    val missingOptionalPermissions: Boolean = false,
+    /** เวลาที่ซิงค์ข้อมูลล่าสุด (epoch ms) */
+    val lastSyncMs: Long? = null,
+    /** true = กำลังแสดงข้อมูลที่บันทึกไว้ในเครื่อง รอซิงค์ใหม่จาก Health Connect */
+    val fromCache: Boolean = false
 )
 
 class HealthViewModel(app: Application) : AndroidViewModel(app) {
@@ -71,7 +75,13 @@ class HealthViewModel(app: Application) : AndroidViewModel(app) {
         if (days == _rangeDays.value) return
         _rangeDays.value = days
         prefs.edit().putInt(KEY_RANGE, days).apply()
-        refresh()
+        viewModelScope.launch {
+            // แสดงข้อมูลที่บันทึกไว้ของช่วงใหม่ทันที แล้วซิงค์ทับ
+            repo.cachedDashboard(days)?.let { c ->
+                _state.update { it.copy(data = c.dashboard, lastSyncMs = c.savedAtMs, fromCache = true) }
+            }
+            refresh()
+        }
     }
 
     private val _state = MutableStateFlow(UiState())
@@ -83,6 +93,31 @@ class HealthViewModel(app: Application) : AndroidViewModel(app) {
     private var detailJob: Job? = null
 
     fun sdkStatus(): Int = repo.sdkStatus()
+
+    init {
+        // แสดงข้อมูลที่บันทึกไว้ในเครื่องทันที แล้วให้ refresh() ซิงค์ข้อมูลใหม่ทับ
+        viewModelScope.launch {
+            val cached = repo.cachedDashboard(_rangeDays.value) ?: return@launch
+            _state.update {
+                if (it.data != null || (it.status !is Status.Idle && it.status !is Status.Loading)) it
+                else it.copy(
+                    status = if (it.status is Status.Loading) it.status else Status.Ready,
+                    data = cached.dashboard,
+                    lastSyncMs = cached.savedAtMs,
+                    fromCache = true
+                )
+            }
+        }
+    }
+
+    /** ลบข้อมูลที่บันทึกไว้ในเครื่อง (ไม่กระทบข้อมูลใน Health Connect) */
+    fun clearLocalData() {
+        viewModelScope.launch {
+            repo.clearLocalData()
+            _state.update { it.copy(fromCache = false, lastSyncMs = null) }
+            refresh()
+        }
+    }
 
     fun openActivity(run: RunItem) {
         detailJob?.cancel()
@@ -141,7 +176,9 @@ class HealthViewModel(app: Application) : AndroidViewModel(app) {
                 _state.value = UiState(
                     status = Status.Ready,
                     data = data,
-                    missingOptionalPermissions = !granted.containsAll(HealthPerms.all)
+                    missingOptionalPermissions = !granted.containsAll(HealthPerms.all),
+                    lastSyncMs = System.currentTimeMillis(),
+                    fromCache = false
                 )
             } catch (e: CancellationException) {
                 throw e

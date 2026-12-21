@@ -15,6 +15,7 @@ Android app (Kotlin + Jetpack Compose) that reads running and wellness data from
 - `DropboxExport.kt` – exports the 30-day run history as CSV to the Dropbox app
 - `GoogleAuth.kt` – Login ด้วย Google (Credential Manager + Sign in with Google)
 - `RouteMap.kt` – draws the GPS route of a run on a Canvas (no map tiles, no API key)
+- `LocalStore.kt` – local cache (JSON files in app-private storage): accumulated run history, last dashboard per range, finished-activity details
 - `Theme.kt` – Material 3 theme (fixed dark)
 
 ## Build
@@ -55,3 +56,9 @@ Android app (Kotlin + Jetpack Compose) that reads running and wellness data from
 - กราฟเส้นทางวิ่งวาดจากพิกัด GPS ใน Health Connect (ไม่มีแผนที่พื้นหลัง) ถ้า Health Connect ขออนุญาตรายกิจกรรม จะมีปุ่ม "อนุญาตดูเส้นทาง"
 - กราฟ Pace ใช้ข้อมูลความเร็ว (`READ_SPEED`) ถ้าไม่มีจะคำนวณจากพิกัด GPS ทั้งสองกราฟแสดงเฉพาะเมื่อมีข้อมูลจริง ไม่ประมาณค่า
 - ไอคอนแอปเป็น adaptive icon (หัวใจ + เส้นชีพจร) รองรับ themed icon บน Android 13+
+
+## บันทึกข้อมูลในเครื่อง / ซิงค์ต่อเนื่อง
+- ข้อมูลภาพรวมล่าสุดถูกบันทึกในพื้นที่ส่วนตัวของแอป (`filesDir/cache`, ไม่ถูกแบ็กอัปขึ้นคลาวด์) เปิดแอปแล้วแสดงทันที แล้วซิงค์จาก Health Connect ทับอัตโนมัติ (ทุก 2 นาทีขณะเปิดแอป และตอนกลับมาที่แอป)
+- ประวัติการวิ่งสะสมเพิ่มขึ้นเรื่อย ๆ: กิจกรรมที่จบเกิน 6 ชั่วโมงและเคยคำนวณแล้วจะไม่ aggregate ซ้ำ อ่านเฉพาะกิจกรรมใหม่/เพิ่งจบ กิจกรรมที่ Health Connect ไม่มีแล้ว (เช่น เกินช่วงที่เก็บ) ยังแสดงจากที่บันทึกไว้ได้ ถ้าลบกิจกรรมใน Health Connect ต้องกด "ล้างข้อมูลที่บันทึกในเครื่อง" จึงจะหายจากแอปด้วย
+- หน้ารายละเอียดกิจกรรมที่จบแล้ว (HR, เส้นทาง, pace) บันทึกไว้ เปิดซ้ำได้ทันที
+- อ่านเร็วขึ้นด้วยการ aggregate หลายกิจกรรมพร้อมกัน (สูงสุด 4) และอ่านข้อมูลแต่ละประเภทแบบขนาน

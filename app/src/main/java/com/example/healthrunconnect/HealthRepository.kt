@@ -19,6 +19,14 @@ import androidx.health.connect.client.request.AggregateRequest
 import androidx.health.connect.client.request.ReadRecordsRequest
 import androidx.health.connect.client.time.TimeRangeFilter
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
+import kotlinx.coroutines.withContext
 import java.time.Duration
 import java.time.Instant
 import java.time.LocalDate
@@ -102,6 +110,13 @@ data class Dashboard(
 class HealthRepository(private val context: Context) {
 
     private val client by lazy { HealthConnectClient.getOrCreate(context) }
+    private val store = LocalStore(context)
+
+    /** ภาพรวมล่าสุดที่บันทึกไว้ในเครื่อง ใช้แสดงทันทีตอนเปิดแอป */
+    suspend fun cachedDashboard(windowDays: Int): CachedDashboard? =
+        withContext(Dispatchers.IO) { store.loadDashboard(windowDays, ZoneId.systemDefault()) }
+
+    suspend fun clearLocalData() = withContext(Dispatchers.IO) { store.clear() }
 
     fun sdkStatus(): Int =
         HealthConnectClient.getSdkStatus(context, HEALTH_CONNECT_PACKAGE)
@@ -114,6 +129,13 @@ class HealthRepository(private val context: Context) {
         windowDays: Int = WINDOW_DAYS,
         today: LocalDate = LocalDate.now(),
         zone: ZoneId = ZoneId.systemDefault()
+    ): Dashboard = coroutineScope { loadInternal(granted, windowDays, today, zone) }
+
+    private suspend fun CoroutineScope.loadInternal(
+        granted: Set<String>,
+        windowDays: Int,
+        today: LocalDate,
+        zone: ZoneId
     ): Dashboard {
         // windowDays = 0 คือทั้งหมด (ย้อนหลัง 20 ปี ซึ่งเกินกว่าข้อมูลที่ Health Connect มี)
         val last30Start = if (windowDays <= 0) today.minusYears(20) else today.minusDays(windowDays - 1L)
@@ -135,21 +157,60 @@ class HealthRepository(private val context: Context) {
             if (HealthPerms.heartRate in granted) add(HeartRateRecord.BPM_AVG)
         }
 
-        val allRuns = sessions.map { s ->
-            val agg = client.aggregate(
-                AggregateRequest(
-                    metrics = metrics,
-                    timeRangeFilter = TimeRangeFilter.between(s.startTime, s.endTime)
-                )
-            )
-            RunItem(
-                id = s.metadata.id,
-                startedAt = s.startTime.atZone(zone),
-                km = agg[DistanceRecord.DISTANCE_TOTAL]?.inKilometers ?: 0.0,
-                durationSec = Duration.between(s.startTime, s.endTime).seconds.coerceAtLeast(0),
-                avgBpm = if (HeartRateRecord.BPM_AVG in metrics) agg[HeartRateRecord.BPM_AVG] else null
-            )
+        // ประวัติที่เคยบันทึกไว้: กิจกรรมที่จบนานแล้วใช้ค่าเดิม ไม่ aggregate ซ้ำ (ข้อมูลใหม่/เพิ่งจบจะอ่านใหม่เสมอ
+        // เผื่อนาฬิกาซิงค์ข้อมูลเข้ามาทีหลัง)
+        val hrGranted = HealthPerms.heartRate in granted
+        val archive = withContext(Dispatchers.IO) { store.loadRuns(hrGranted, zone) }
+        val stableBefore = Instant.now().minus(STABLE_AFTER)
+        val gate = Semaphore(AGGREGATE_PARALLELISM)
+
+        val allDataJob = async { loadAllData(granted, last30Start, windowDays, zone) }
+        val vo2HistoryJob = async {
+            if (HealthPerms.vo2 in granted) {
+                readPaged(
+                    Vo2MaxRecord::class,
+                    TimeRangeFilter.between(last30Start.atStartOfDay(zone).toInstant(), Instant.now())
+                ).records
+                    .sortedBy { it.time }
+                    .map { Vo2Point(it.time.atZone(zone), it.vo2MillilitersPerMinuteKilogram) }
+            } else emptyList()
         }
+
+        val freshRuns = sessions.map { s ->
+            async {
+                val cached = archive[s.metadata.id]
+                val durationSec = Duration.between(s.startTime, s.endTime).seconds.coerceAtLeast(0)
+                if (cached != null && cached.km > 0.0 && cached.durationSec == durationSec &&
+                    s.endTime.isBefore(stableBefore)
+                ) {
+                    cached
+                } else gate.withPermit {
+                    val agg = client.aggregate(
+                        AggregateRequest(
+                            metrics = metrics,
+                            timeRangeFilter = TimeRangeFilter.between(s.startTime, s.endTime)
+                        )
+                    )
+                    RunItem(
+                        id = s.metadata.id,
+                        startedAt = s.startTime.atZone(zone),
+                        km = agg[DistanceRecord.DISTANCE_TOTAL]?.inKilometers ?: 0.0,
+                        durationSec = durationSec,
+                        avgBpm = if (HeartRateRecord.BPM_AVG in metrics) agg[HeartRateRecord.BPM_AVG] else null
+                    )
+                }
+            }
+        }.awaitAll()
+
+        // บันทึกประวัติสะสมไว้ในเครื่อง (เพิ่ม/อัปเดตตามที่อ่านได้) และเติมกิจกรรมที่ Health Connect ไม่มีแล้ว
+        // (เช่น เกินช่วงที่ Health Connect เก็บ) จากที่บันทึกไว้ เฉพาะที่อยู่ในช่วงที่เลือก
+        val freshIds = freshRuns.map { it.id }.toSet()
+        val windowStartInstant = windowStart.atStartOfDay(zone).toInstant()
+        val archivedOnly = archive.values.filter {
+            it.id !in freshIds && !it.startedAt.toInstant().isBefore(windowStartInstant)
+        }
+        val allRuns = (freshRuns + archivedOnly).sortedByDescending { it.startedAt }
+        withContext(Dispatchers.IO) { store.saveRuns(archive.values.filter { it.id !in freshIds } + freshRuns, hrGranted) }
 
         val recent = allRuns.filter { !it.date.isBefore(last30Start) }
 
@@ -185,17 +246,7 @@ class HealthRepository(private val context: Context) {
             }
         } else null
 
-        val allData = loadAllData(granted, last30Start, windowDays, zone)
-        val vo2History = if (HealthPerms.vo2 in granted) {
-            readPaged(
-                Vo2MaxRecord::class,
-                TimeRangeFilter.between(last30Start.atStartOfDay(zone).toInstant(), Instant.now())
-            ).records
-                .sortedBy { it.time }
-                .map { Vo2Point(it.time.atZone(zone), it.vo2MillilitersPerMinuteKilogram) }
-        } else emptyList()
-
-        return Dashboard(
+        val dashboard = Dashboard(
             runs = recent,
             totalKm = recent.sumOf { it.km },
             avgBpmDuringRuns = avgBpm,
@@ -203,10 +254,12 @@ class HealthRepository(private val context: Context) {
             latestVo2 = latestVo2,
             today = allRuns.filter { it.date == today }.summary(),
             thisMonth = allRuns.filter { !it.date.isBefore(monthStart) }.summary(),
-            allData = allData,
-            vo2History = vo2History,
+            allData = allDataJob.await(),
+            vo2History = vo2HistoryJob.await(),
             windowDays = windowDays
         )
+        withContext(Dispatchers.IO) { store.saveDashboard(windowDays, dashboard, System.currentTimeMillis()) }
+        return dashboard
     }
 
     /** อ่านข้อมูลทุกประเภทที่ได้รับสิทธิ์ ย้อนหลัง [WINDOW_DAYS] วัน แยก error ต่อประเภท ไม่ให้ประเภทเดียวล้มทั้งหมด */
@@ -246,6 +299,13 @@ class HealthRepository(private val context: Context) {
         val start = run.startedAt.toInstant()
         val end = start.plusSeconds(run.durationSec)
         fun has(type: KClass<out Record>) = HealthPermission.getReadPermission(type) in granted
+
+        // กิจกรรมที่จบนานแล้วใช้รายละเอียดที่บันทึกไว้ได้ทันที (เปิดซ้ำไม่ต้องอ่าน HR/GPS ใหม่)
+        val permKey = granted.sorted().joinToString(",").hashCode().toString()
+        val settled = end.isBefore(Instant.now().minus(STABLE_AFTER))
+        if (settled) {
+            withContext(Dispatchers.IO) { store.loadDetail(run, permKey) }?.let { return it }
+        }
 
         val metrics = buildSet<AggregateMetric<*>> {
             if (has(DistanceRecord::class)) add(DistanceRecord.DISTANCE_TOTAL)
@@ -334,7 +394,7 @@ class HealthRepository(private val context: Context) {
         }
         if (pace.size < 2 && route.size >= 3) pace = paceFromRoute(route, start)
 
-        return ActivityDetail(
+        val detail = ActivityDetail(
             run = run,
             durationSec = run.durationSec,
             activeKcal = agg?.get(ActiveCaloriesBurnedRecord.ACTIVE_CALORIES_TOTAL)?.inKilocalories,
@@ -351,6 +411,9 @@ class HealthRepository(private val context: Context) {
             routeConsentRequired = routeConsent,
             pace = pace
         )
+        // ไม่บันทึกกรณีรอผู้ใช้อนุญาตเส้นทาง เพื่อให้เปิดครั้งหน้าแล้วอ่านเส้นทางใหม่ได้
+        if (settled && !routeConsent) withContext(Dispatchers.IO) { store.saveDetail(detail, permKey) }
+        return detail
     }
 
     private class Paged<T>(val records: List<T>, val truncated: Boolean)
@@ -385,6 +448,9 @@ class HealthRepository(private val context: Context) {
     companion object {
         const val HEALTH_CONNECT_PACKAGE = "com.google.android.apps.healthdata"
         const val WINDOW_DAYS = 30
+        /** กิจกรรมที่จบมาเกินเวลานี้ถือว่าข้อมูลนิ่งแล้ว ใช้ค่าที่บันทึกไว้ได้ */
+        private val STABLE_AFTER: Duration = Duration.ofHours(6)
+        private const val AGGREGATE_PARALLELISM = 4
         private const val MAX_PAGES = 20
         const val MAX_ENTRIES = 100
         private val RUNNING_TYPES = setOf(
