@@ -96,8 +96,6 @@ fun MainScreen(
     onClearLocalData: () -> Unit,
     onConnect: () -> Unit,
     onRefresh: () -> Unit,
-    onAsk: (Dashboard, String) -> Unit,
-    onExport: (List<RunItem>) -> Unit,
     onShareCsv: (fileName: String, csv: String) -> Unit
 ) {
     var tab by rememberSaveable { mutableStateOf(Tab.TODAY) }
@@ -156,13 +154,7 @@ fun MainScreen(
                         if (data == null || data.runs.isEmpty()) {
                             item { Text("ยังไม่มีข้อมูลการวิ่ง") }
                         } else {
-                            item {
-                                Button(
-                                    onClick = { onExport(data.runs) },
-                                    enabled = !loading,
-                                    modifier = Modifier.fillMaxWidth()
-                                ) { Text("บันทึกลง Dropbox") }
-                            }
+                            item { PaceTrend(data.runs) }
                             items(data.runs, key = { it.id }) { RunCard(it) { onOpenActivity(it) } }
                         }
                     }
@@ -620,16 +612,6 @@ private fun ActivityDetailBody(
 ) {
     val km = d.km ?: d.run.km.takeIf { it > 0 }
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Button(
-            onClick = {
-                val stamp = d.run.startedAt.format(DateTimeFormatter.ofPattern("yyyy-MM-dd-HHmm", Locale.US))
-                onShareCsv("healthrun-activity-$stamp.csv", buildActivityCsv(d))
-            },
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Icon(Icons.Filled.Share, contentDescription = null)
-            Text("  ส่งต่อเป็นไฟล์ CSV")
-        }
         MetricCard("ระยะเวลา (Duration)", formatDurationHms(d.durationSec))
         MetricCard("พลังงานที่เผาผลาญ (Energy burned)", energyText(d), caption = energyCaption(d))
         MetricCard("ระยะทาง (Distance)", km?.let { fmt(it, 2) } ?: EMPTY, "km")
@@ -753,6 +735,17 @@ private fun ActivityDetailBody(
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
+
+        Button(
+            onClick = {
+                val stamp = d.run.startedAt.format(DateTimeFormatter.ofPattern("yyyy-MM-dd-HHmm", Locale.US))
+                onShareCsv("healthrun-activity-$stamp.csv", buildActivityCsv(d))
+            },
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Icon(Icons.Filled.Share, contentDescription = null)
+            Text("  ส่งต่อเป็นไฟล์ CSV")
+        }
     }
 }
 
@@ -785,16 +778,6 @@ private fun Vo2Tab(points: List<Vo2Point>?, rangeText: String, onShareCsv: (file
         val values = points.map { it.value }
         val latest = points.last()
         val first = points.first()
-        Button(
-            onClick = {
-                val stamp = LocalDate.now().format(DateTimeFormatter.ofPattern("yyyy-MM-dd", Locale.US))
-                onShareCsv("healthrun-vo2max-$stamp.csv", buildVo2Csv(points))
-            },
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Icon(Icons.Filled.Share, contentDescription = null)
-            Text("  ส่งออกเป็นไฟล์ CSV")
-        }
         MetricCard(
             "ล่าสุด", fmt(latest.value, 1), "mL/kg/min",
             caption = "วัดเมื่อ ${latest.time.format(DATE_TIME_FMT)}"
@@ -837,10 +820,48 @@ private fun Vo2Tab(points: List<Vo2Point>?, rangeText: String, onShareCsv: (file
         points.asReversed().forEach {
             Text("${it.time.format(DATE_TIME_FMT)} • ${fmt(it.value, 1)} mL/kg/min")
         }
+        Button(
+            onClick = {
+                val stamp = LocalDate.now().format(DateTimeFormatter.ofPattern("yyyy-MM-dd", Locale.US))
+                onShareCsv("healthrun-vo2max-$stamp.csv", buildVo2Csv(points))
+            },
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Icon(Icons.Filled.Share, contentDescription = null)
+            Text("  ส่งออกเป็นไฟล์ CSV")
+        }
     }
 }
 
 private fun formatPaceSec(paceSec: Double): String {
     val p = paceSec.roundToInt().coerceAtLeast(0)
     return String.format(Locale.US, "%d:%02d", p / 60, p % 60)
+}
+
+/** กราฟ pace เฉลี่ยของแต่ละการวิ่งในรายการ (เรียงตามเวลา, ด้านบน = เร็วกว่า) */
+@Composable
+private fun PaceTrend(runs: List<RunItem>) {
+    val pts = runs
+        .filter { it.km >= 0.05 && it.durationSec > 0 }
+        .sortedBy { it.startedAt }
+    if (pts.size < 2) return
+    val t0 = pts.first().startedAt.toInstant()
+    CardColumn {
+        Text("Pace เฉลี่ยของแต่ละการวิ่ง", style = MaterialTheme.typography.titleMedium)
+        Spacer(Modifier.height(8.dp))
+        LineChart(
+            xs = pts.map { java.time.Duration.between(t0, it.startedAt.toInstant()).seconds.toDouble() },
+            ys = pts.map { -(it.durationSec / it.km) },
+            startLabel = pts.first().date.toString(),
+            endLabel = pts.last().date.toString(),
+            yDigits = 0,
+            showPoints = true,
+            yFormat = { formatPaceSec(-it) }
+        )
+        Text(
+            "นาที:วินาที /km ต่อการวิ่งหนึ่งครั้ง • ด้านบน = เร็วกว่า",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+    }
 }

@@ -14,8 +14,8 @@ android {
         applicationId = "com.example.healthrunconnect"
         minSdk = 26
         targetSdk = 35
-        versionCode = 14
-        versionName = "0.13.0"
+        versionCode = 15
+        versionName = "0.14.0"
 
         // OAuth client ชนิด "Web application" สำหรับ Login ด้วย Google
         // ใส่ใน ~/.gradle/gradle.properties / local gradle.properties หรือ env GOOGLE_WEB_CLIENT_ID
