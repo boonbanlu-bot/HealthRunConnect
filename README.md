@@ -13,7 +13,7 @@ Android app (Kotlin + Jetpack Compose) that reads running and wellness data from
 - `PermissionsRationaleActivity.kt` – privacy rationale screen required by Health Connect
 - `ChatGptShare.kt` – builds a 30-day summary prompt and shares it to the ChatGPT app (only when the user taps the button)
 - `DropboxExport.kt` – exports the 30-day run history as CSV to the Dropbox app
-- `RouteMap.kt` – draws the GPS route of a run on a Canvas (no map tiles, no API key)
+- `RouteMap.kt` – GPS route on a dark map (CARTO/OSM raster tiles fetched over HTTPS, cached on disk), coloured by heart-rate zone or pace; falls back to a plain background offline
 - `LocalStore.kt` – local cache (JSON files in app-private storage): accumulated run history, last dashboard per range, finished-activity details
 - `Theme.kt` – Material 3 theme (fixed dark)
 
@@ -40,7 +40,7 @@ Android app (Kotlin + Jetpack Compose) that reads running and wellness data from
 - Data range chips (30 days / 90 days / 1 year / all) apply to every tab; the choice is remembered. Going beyond 30 days needs the `READ_HEALTH_DATA_HISTORY` permission, which is requested together with the others. Per record type at most 20 pages x 1000 records are read (newest first); a truncated count is shown as "≥".
 
 ## เส้นทาง GPS และ Pace (หน้ารายละเอียดกิจกรรม)
-- กราฟเส้นทางวิ่งวาดจากพิกัด GPS ใน Health Connect (ไม่มีแผนที่พื้นหลัง) ถ้า Health Connect ขออนุญาตรายกิจกรรม จะมีปุ่ม "อนุญาตดูเส้นทาง"
+- แผนที่เส้นทางวิ่งวาดจากพิกัด GPS ใน Health Connect บนแผนที่มืด (โหลดแผนที่ย่อยจาก CARTO/OpenStreetMap ต้องใช้อินเทอร์เน็ต; ไม่มีสัญญาณก็ยังเห็นเส้นทาง) สลับสีเส้นได้ระหว่างโซนหัวใจ / pace ถ้า Health Connect ขออนุญาตรายกิจกรรม จะมีปุ่ม "อนุญาตดูเส้นทาง"
 - กราฟ Pace ใช้ข้อมูลความเร็ว (`READ_SPEED`) ถ้าไม่มีจะคำนวณจากพิกัด GPS ทั้งสองกราฟแสดงเฉพาะเมื่อมีข้อมูลจริง ไม่ประมาณค่า
 - ไอคอนแอปเป็น adaptive icon (หัวใจ + เส้นชีพจร) รองรับ themed icon บน Android 13+
 

@@ -604,9 +604,9 @@ private fun ActivityDetailBody(
         SectionTitle("เส้นทางวิ่ง (GPS)")
         when {
             d.route.size >= 2 -> CardColumn {
-                RouteMap(d.route)
+                RouteMap(d.route, d.hr, d.zoneMaxBpm)
                 Text(
-                    "${d.route.size} พิกัด • วงกลมเขียว = จุดเริ่ม, แดง = จุดจบ",
+                    "${d.route.size} พิกัด • จุดดำ = จุดเริ่ม, วงกลมมีธง = จุดจบ • สีเส้นตามโซนหัวใจหรือ pace",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
