@@ -94,6 +94,8 @@ fun MainScreen(
     onCloseActivity: () -> Unit,
     onRequestRoute: (sessionId: String) -> Unit,
     onClearLocalData: () -> Unit,
+    onSaveCsv: (List<RunItem>) -> Unit,
+    onSaveJson: (Dashboard) -> Unit,
     onConnect: () -> Unit,
     onRefresh: () -> Unit,
     onShareCsv: (fileName: String, csv: String) -> Unit
@@ -162,6 +164,7 @@ fun MainScreen(
                     Tab.ALL -> item { AllDataTab(data?.allData) }
                     Tab.VO2 -> item { Vo2Tab(data?.vo2History, rangeText, onShareCsv) }
                 }
+                item { SaveToDeviceCard(data, loading, onSaveCsv, onSaveJson) }
                 item {
                     TextButton(onClick = onClearLocalData, modifier = Modifier.fillMaxWidth()) {
                         Text("ล้างข้อมูลที่บันทึกในเครื่อง")
@@ -249,6 +252,36 @@ private fun AccountCard(
                 }
             }
         }
+    }
+}
+
+/** บันทึกข้อมูลที่ดึงมาเป็นไฟล์ในเครื่อง (ผู้ใช้เลือกโฟลเดอร์/ชื่อไฟล์เอง) */
+@Composable
+private fun SaveToDeviceCard(
+    data: Dashboard?,
+    loading: Boolean,
+    onSaveCsv: (List<RunItem>) -> Unit,
+    onSaveJson: (Dashboard) -> Unit
+) {
+    CardColumn {
+        Text("บันทึกข้อมูลลงเครื่อง", style = MaterialTheme.typography.titleMedium)
+        Text(
+            "เลือกตำแหน่งไฟล์เองได้ (เช่น Downloads, Google Drive)",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Spacer(Modifier.height(8.dp))
+        Button(
+            onClick = { data?.let { onSaveCsv(it.runs) } },
+            enabled = data != null && data.runs.isNotEmpty() && !loading,
+            modifier = Modifier.fillMaxWidth()
+        ) { Text("ประวัติการวิ่ง (.csv)") }
+        Spacer(Modifier.height(8.dp))
+        Button(
+            onClick = { data?.let(onSaveJson) },
+            enabled = data != null && !loading,
+            modifier = Modifier.fillMaxWidth()
+        ) { Text("ข้อมูลทั้งหมดที่ดึงมา (.json)") }
     }
 }
 

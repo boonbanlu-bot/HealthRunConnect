@@ -76,6 +76,14 @@ class LocalStore(context: Context) {
         )
     }
 
+    /** ข้อมูลที่ดึงมาทั้งหมดในรูป JSON อ่านง่าย สำหรับบันทึกเป็นไฟล์ในเครื่อง (เวลาเป็น epoch มิลลิวินาที) */
+    fun exportJson(d: Dashboard): String = JSONObject()
+        .put("app", "HealthRun Connect")
+        .put("exportedAt", Instant.now().toString())
+        .put("rangeDays", d.windowDays)
+        .put("data", dashboardJson(d))
+        .toString(2)
+
     /** ลบข้อมูลที่บันทึกไว้ทั้งหมด */
     fun clear() {
         root.deleteRecursively()

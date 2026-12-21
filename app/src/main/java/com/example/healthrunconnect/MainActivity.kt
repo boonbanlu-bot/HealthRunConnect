@@ -4,6 +4,8 @@ import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
+import android.widget.Toast
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -25,6 +27,21 @@ import kotlinx.coroutines.launch
 class MainActivity : ComponentActivity() {
 
     private val vm: HealthViewModel by viewModels()
+
+    /** เนื้อหาที่รอเขียนลงไฟล์หลังผู้ใช้เลือกตำแหน่งบันทึก */
+    private var pendingExport: String? = null
+
+    private fun writeExport(uri: Uri?) {
+        val text = pendingExport
+        pendingExport = null
+        if (uri == null || text == null) return
+        val ok = try {
+            contentResolver.openOutputStream(uri, "wt")?.use { it.write(text.toByteArray(Charsets.UTF_8)) } != null
+        } catch (_: Exception) {
+            false
+        }
+        Toast.makeText(this, if (ok) "บันทึกไฟล์ลงเครื่องแล้ว" else "บันทึกไฟล์ไม่สำเร็จ", Toast.LENGTH_SHORT).show()
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -58,6 +75,14 @@ class MainActivity : ComponentActivity() {
                 vm.reloadDetail()
             }
 
+            val saveCsvLauncher = rememberLauncherForActivityResult(
+                ActivityResultContracts.CreateDocument("text/csv")
+            ) { writeExport(it) }
+            val saveJsonLauncher = rememberLauncherForActivityResult(
+                ActivityResultContracts.CreateDocument("application/json")
+            ) { writeExport(it) }
+            val today = java.time.LocalDate.now()
+
             AppTheme {
                 MainScreen(
                     state = state,
@@ -72,6 +97,15 @@ class MainActivity : ComponentActivity() {
                     onOpenActivity = vm::openActivity,
                     onCloseActivity = vm::closeActivity,
                     onClearLocalData = vm::clearLocalData,
+                    onSaveCsv = { runs ->
+                        // BOM นำหน้าเพื่อให้ Excel เปิดภาษาไทยได้ถูกต้อง
+                        pendingExport = "\uFEFF" + buildHistoryCsv(runs)
+                        saveCsvLauncher.launch("healthrun-history-$today.csv")
+                    },
+                    onSaveJson = { dashboard ->
+                        pendingExport = LocalStore(applicationContext).exportJson(dashboard)
+                        saveJsonLauncher.launch("healthrun-data-$today.json")
+                    },
                     onRequestRoute = { sessionId -> routeLauncher.launch(sessionId) },
                     onConnect = {
                         when (vm.sdkStatus()) {
