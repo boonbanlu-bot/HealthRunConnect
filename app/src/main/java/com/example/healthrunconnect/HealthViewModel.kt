@@ -98,6 +98,11 @@ class HealthViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** โหลดรายละเอียดกิจกรรมที่เปิดอยู่ใหม่ (เช่น หลังผู้ใช้อนุญาตให้ดูเส้นทาง) */
+    fun reloadDetail() {
+        _detail.value?.run?.let { openActivity(it) }
+    }
+
     fun closeActivity() {
         detailJob?.cancel()
         _detail.value = null

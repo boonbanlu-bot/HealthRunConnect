@@ -45,7 +45,8 @@ fun LineChart(
     yDigits: Int,
     modifier: Modifier = Modifier,
     showPoints: Boolean = false,
-    bands: List<ChartBand> = emptyList()
+    bands: List<ChartBand> = emptyList(),
+    yFormat: ((Double) -> String)? = null
 ) {
     if (xs.isEmpty() || xs.size != ys.size) return
     val lineColor = MaterialTheme.colorScheme.primary
@@ -57,7 +58,7 @@ fun LineChart(
     val hi = maxY + pad
     val minX = xs.first()
     val spanX = (xs.last() - minX).takeIf { it > 0 } ?: 1.0
-    fun label(v: Double) = String.format(Locale.US, "%.${yDigits}f", v)
+    fun label(v: Double) = yFormat?.invoke(v) ?: String.format(Locale.US, "%.${yDigits}f", v)
 
     Column(modifier) {
         Row(Modifier.fillMaxWidth().height(180.dp)) {

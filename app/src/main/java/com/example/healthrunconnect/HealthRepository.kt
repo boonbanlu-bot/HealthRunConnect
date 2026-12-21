@@ -9,7 +9,9 @@ import androidx.health.connect.client.records.DistanceRecord
 import androidx.health.connect.client.records.ExerciseSessionRecord
 import androidx.health.connect.client.records.HeartRateRecord
 import androidx.health.connect.client.records.HeartRateVariabilityRmssdRecord
+import androidx.health.connect.client.records.ExerciseRouteResult
 import androidx.health.connect.client.records.Record
+import androidx.health.connect.client.records.SpeedRecord
 import androidx.health.connect.client.records.StepsRecord
 import androidx.health.connect.client.records.TotalCaloriesBurnedRecord
 import androidx.health.connect.client.records.Vo2MaxRecord
@@ -301,6 +303,37 @@ class HealthRepository(private val context: Context) {
             }
         } else null
 
+        // เส้นทาง GPS: อาจต้องขออนุญาตรายกิจกรรม (ConsentRequired)
+        var route: List<RoutePoint> = emptyList()
+        var routeConsent = false
+        try {
+            when (val r = client.readRecord(ExerciseSessionRecord::class, run.id).record.exerciseRouteResult) {
+                is ExerciseRouteResult.Data -> route = r.exerciseRoute.route
+                    .map { RoutePoint(it.time, it.latitude, it.longitude) }
+                    .sortedBy { it.time }
+                is ExerciseRouteResult.ConsentRequired -> routeConsent = true
+                else -> Unit
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            // อ่านเส้นทางไม่ได้: ข้ามส่วนนี้ ส่วนอื่นของรายละเอียดยังแสดงตามปกติ
+        }
+
+        // pace: ใช้ความเร็วจาก Health Connect ก่อน ถ้าไม่มีให้คำนวณจากเส้นทาง GPS
+        var pace: List<PacePoint> = emptyList()
+        if (has(SpeedRecord::class)) {
+            try {
+                val speeds = readPaged(SpeedRecord::class, TimeRangeFilter.between(start, end))
+                    .records.flatMap { rec -> rec.samples.map { it.time to it.speed.inMetersPerSecond } }
+                pace = paceFromSpeed(speeds, start, end)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+            }
+        }
+        if (pace.size < 2 && route.size >= 3) pace = paceFromRoute(route, start)
+
         return ActivityDetail(
             run = run,
             durationSec = run.durationSec,
@@ -313,7 +346,10 @@ class HealthRepository(private val context: Context) {
             zones = zones,
             zoneMaxBpm = zoneMax,
             vo2 = vo2,
-            hr = hrPoints
+            hr = hrPoints,
+            route = route,
+            routeConsentRequired = routeConsent,
+            pace = pace
         )
     }
 

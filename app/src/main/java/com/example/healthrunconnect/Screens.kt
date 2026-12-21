@@ -92,6 +92,7 @@ fun MainScreen(
     onRangeChange: (Int) -> Unit,
     onOpenActivity: (RunItem) -> Unit,
     onCloseActivity: () -> Unit,
+    onRequestRoute: (sessionId: String) -> Unit,
     onConnect: () -> Unit,
     onRefresh: () -> Unit,
     onAsk: (Dashboard, String) -> Unit,
@@ -101,7 +102,7 @@ fun MainScreen(
     var tab by rememberSaveable { mutableStateOf(Tab.TODAY) }
     if (detail != null) {
         BackHandler(onBack = onCloseActivity)
-        ActivityDetailScreen(detail, onCloseActivity, onShareCsv)
+        ActivityDetailScreen(detail, onCloseActivity, onShareCsv, onRequestRoute)
         return
     }
     val data = state.data
@@ -555,7 +556,8 @@ private fun formatPace(durationSec: Long, km: Double): String? {
 private fun ActivityDetailScreen(
     state: DetailState,
     onBack: () -> Unit,
-    onShareCsv: (fileName: String, csv: String) -> Unit
+    onShareCsv: (fileName: String, csv: String) -> Unit,
+    onRequestRoute: (sessionId: String) -> Unit
 ) {
     val run = state.run
     Scaffold { padding ->
@@ -582,14 +584,18 @@ private fun ActivityDetailScreen(
                 is DetailState.Ready -> LazyColumn(
                     contentPadding = PaddingValues(16.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
-                ) { item { ActivityDetailBody(state.detail, onShareCsv) } }
+                ) { item { ActivityDetailBody(state.detail, onShareCsv, onRequestRoute) } }
             }
         }
     }
 }
 
 @Composable
-private fun ActivityDetailBody(d: ActivityDetail, onShareCsv: (fileName: String, csv: String) -> Unit) {
+private fun ActivityDetailBody(
+    d: ActivityDetail,
+    onShareCsv: (fileName: String, csv: String) -> Unit,
+    onRequestRoute: (sessionId: String) -> Unit
+) {
     val km = d.km ?: d.run.km.takeIf { it > 0 }
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Button(
@@ -616,6 +622,50 @@ private fun ActivityDetailBody(d: ActivityDetail, onShareCsv: (fileName: String,
             "VO₂max", d.vo2?.let { fmt(it.value, 1) } ?: EMPTY, "mL/kg/min",
             caption = d.vo2?.let { "วัดเมื่อ ${it.date}" }
         )
+
+        SectionTitle("เส้นทางวิ่ง (GPS)")
+        when {
+            d.route.size >= 2 -> CardColumn {
+                RouteMap(d.route)
+                Text(
+                    "${d.route.size} พิกัด • วงกลมเขียว = จุดเริ่ม, แดง = จุดจบ",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            d.routeConsentRequired -> CardColumn {
+                Text("กิจกรรมนี้มีเส้นทาง GPS แต่ต้องอนุญาตให้แอปดูก่อน")
+                Spacer(Modifier.height(8.dp))
+                Button(onClick = { onRequestRoute(d.run.id) }) { Text("อนุญาตดูเส้นทาง") }
+            }
+            else -> Text(
+                "ไม่มีข้อมูลพิกัด GPS ของกิจกรรมนี้",
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+
+        SectionTitle("Pace ตลอดการวิ่ง")
+        val pace = d.pace.downsample(500)
+        if (pace.size < 2) {
+            Text("ไม่มีข้อมูลความเร็วหรือ GPS เพียงพอสำหรับวาดกราฟ", color = MaterialTheme.colorScheme.onSurfaceVariant)
+        } else {
+            CardColumn {
+                // แกน Y เก็บเป็นค่าลบของ pace เพื่อให้ช่วงที่เร็วกว่าอยู่ด้านบน
+                LineChart(
+                    xs = pace.map { it.seconds },
+                    ys = pace.map { -it.paceSec },
+                    startLabel = "0:00",
+                    endLabel = formatDurationHms(d.durationSec),
+                    yDigits = 0,
+                    yFormat = { formatPaceSec(-it) }
+                )
+                Text(
+                    "pace (นาที:วินาที /km) ตามเวลา • ด้านบน = เร็วกว่า",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
 
         SectionTitle("Heart rate ตลอดการวิ่ง")
         val hr = d.hr.downsample(600)
@@ -766,4 +816,9 @@ private fun Vo2Tab(points: List<Vo2Point>?, rangeText: String, onShareCsv: (file
             Text("${it.time.format(DATE_TIME_FMT)} • ${fmt(it.value, 1)} mL/kg/min")
         }
     }
+}
+
+private fun formatPaceSec(paceSec: Double): String {
+    val p = paceSec.roundToInt().coerceAtLeast(0)
+    return String.format(Locale.US, "%d:%02d", p / 60, p % 60)
 }

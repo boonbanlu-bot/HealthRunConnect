@@ -13,6 +13,7 @@ import androidx.activity.viewModels
 import androidx.compose.runtime.getValue
 import androidx.health.connect.client.HealthConnectClient
 import androidx.health.connect.client.PermissionController
+import androidx.health.connect.client.contracts.ExerciseRouteRequestContract
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
@@ -53,6 +54,10 @@ class MainActivity : ComponentActivity() {
                 PermissionController.createRequestPermissionResultContract()
             ) { vm.refresh() }
 
+            val routeLauncher = rememberLauncherForActivityResult(ExerciseRouteRequestContract()) {
+                vm.reloadDetail()
+            }
+
             AppTheme {
                 MainScreen(
                     state = state,
@@ -66,6 +71,7 @@ class MainActivity : ComponentActivity() {
                     onRangeChange = vm::setRange,
                     onOpenActivity = vm::openActivity,
                     onCloseActivity = vm::closeActivity,
+                    onRequestRoute = { sessionId -> routeLauncher.launch(sessionId) },
                     onConnect = {
                         when (vm.sdkStatus()) {
                             HealthConnectClient.SDK_AVAILABLE -> permissionLauncher.launch(HealthPerms.all)
